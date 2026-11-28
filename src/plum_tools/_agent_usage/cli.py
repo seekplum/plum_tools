@@ -21,6 +21,7 @@ from plum_tools._agent_usage.models import (
 from plum_tools._agent_usage.reporting import SORT_FIELDS, print_rich, sort_usage_rows
 from plum_tools.utils.compat import tomllib
 from plum_tools.utils.parser import get_base_parser
+from plum_tools.utils.printer import display_paths
 from plum_tools.utils.sorting import add_sort_argument
 
 
@@ -79,6 +80,7 @@ def main() -> int:
     if args.mode == ReportMode.CONCISE:
         report["items"] = [row for row in report["items"] if observed(row)]
     localize_report(report)
+    report = display_paths(report)
     report["items"] = sort_usage_rows(report["items"], args.sort)
     if args.format == OutputFormat.JSON:
         print(json.dumps(report, ensure_ascii=False, indent=2))

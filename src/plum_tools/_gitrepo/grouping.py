@@ -48,12 +48,21 @@ def _repository_statuses(repo: Repository, duplicates: set[str]) -> set[str]:
     return statuses
 
 
-def duplicate_groups(repos: list[Repository]) -> list[list[Repository]]:
-    """返回含多个独立克隆的远程关联组，保留普通 worktree，排除子模块。"""
+def duplicate_groups(repos: list[Repository], group_by: str = "remote") -> list[list[Repository]]:
+    """按远程关联或跨主机目录名返回重复组，排除子模块并保留普通 worktree。"""
+    independent = [repo for repo in repos if not repo.submodule]
+    if group_by == "name":
+        named: dict[str, list[Repository]] = defaultdict(list)
+        for repo in independent:
+            named[Path(repo.path).name].append(repo)
+        groups = list(named.values())
+    else:
+        groups = _remote_groups(independent)
     return [
         group
-        for group in _remote_groups([repo for repo in repos if not repo.submodule])
-        if any(repo.remote_urls for repo in group) and len({repo.common_dir for repo in group if repo.common_dir}) > 1
+        for group in groups
+        if (group_by == "name" or any(repo.remote_urls for repo in group))
+        and len({repo.common_dir for repo in group if repo.common_dir}) > 1
     ]
 
 
@@ -70,6 +79,9 @@ def _remote_host(url: str) -> str:
 
 def _group_repositories(remote_groups: list[list[Repository]], group_by: str) -> dict[str, dict[str, list[Repository]]]:
     grouped: dict[str, dict[str, list[Repository]]] = {}
+    if group_by == "name":
+        # 同名分组使用各仓库自身的主机，避免远程关联间接改变目录的分组归属。
+        remote_groups = [[repo] for repos in remote_groups for repo in repos]
     for repos in remote_groups:
         remote_key = min((url for repo in repos for url in repo.remote_urls), default=min(repo.path for repo in repos))
         host = _remote_host(remote_key) if any(repo.remote_urls for repo in repos) else _remote_host("")
@@ -88,6 +100,15 @@ def _latest_paths(duplicate_repos: list[list[Repository]]) -> set[str]:
     return latest_paths
 
 
+def _merge_name_groups(grouped: dict[str, dict[str, list[Repository]]]) -> dict[str, list[Repository]]:
+    """将各主机已筛选的同名目录合并为统一展示组。"""
+    merged: dict[str, list[Repository]] = defaultdict(list)
+    for groups in grouped.values():
+        for key, group in groups.items():
+            merged[key].extend(group)
+    return dict(merged)
+
+
 def _build_scan_report(
     repos: list[Repository],
     errors: list[DirectoryScanError],
@@ -97,7 +118,7 @@ def _build_scan_report(
     sort: list[SortField] | None = None,
 ) -> _ScanReport:
     remote_groups = _remote_groups(repos)
-    duplicate_repos = duplicate_groups(repos)
+    duplicate_repos = duplicate_groups(repos, group_by)
     duplicates = {repo.path for group in duplicate_repos for repo in group}
     grouped = _group_repositories(remote_groups, group_by)
     selected = {}
@@ -113,7 +134,12 @@ def _build_scan_report(
         }
         groups = {key: group for key, group in groups.items() if group}
         if groups:
-            selected[host] = sorted_repository_groups(groups, sort)
+            selected[host] = groups
+    if group_by == "name":
+        # 先应用各主机的筛选，再合并同名目录，使展示顺序和组数跨主机一致。
+        merged = _merge_name_groups(selected)
+        selected = {"": merged} if merged else {}
+    selected = {host: sorted_repository_groups(groups, sort) for host, groups in selected.items()}
     return _ScanReport(
         selected,
         duplicates,
@@ -121,7 +147,11 @@ def _build_scan_report(
             "repository_count": len(repos),
             "shown_repository_count": sum(len(group) for groups in selected.values() for group in groups.values()),
             "independent_repository_count": len({repo.common_dir for repo in repos if repo.common_dir}),
-            "group_count": sum(len(groups) for groups in grouped.values()),
+            "group_count": (
+                len({key for groups in grouped.values() for key in groups})
+                if group_by == "name"
+                else sum(len(groups) for groups in grouped.values())
+            ),
             "shown_group_count": sum(len(groups) for groups in selected.values()),
             "duplicate_group_count": len(duplicate_repos),
             "issue_repository_count": sum(bool(repo.issues or repo.errors) for repo in repos),

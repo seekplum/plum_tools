@@ -3,7 +3,7 @@
 from dataclasses import dataclass, field
 
 from plum_tools.utils.git_history import CommitRelationStatus
-from plum_tools.utils.printer import display_path
+from plum_tools.utils.printer import display_path, display_path_text
 
 
 @dataclass(frozen=True)
@@ -26,7 +26,7 @@ class RepositoryRelation:
             return f"{status.desc}目录 {target} {self.other_only} 个提交"
         if status == CommitRelationStatus.DIVERGED:
             return f"与目录 {target} {status.desc}，各自独有 {self.local_only} / {self.other_only} 个提交"
-        reason = f"（{self.reason}）" if self.reason else ""
+        reason = f"（{display_path_text(self.reason)}）" if self.reason else ""
         return f"与目录 {target} {status.desc}{reason}"
 
 
@@ -76,7 +76,7 @@ class DirectoryScanError:
 
 @dataclass
 class _ScanReport:
-    """保存两种输出共用的已筛选仓库组、重复标记和全量统计。"""
+    """保存已筛选仓库组、重复标记和统计，外层空键表示按目录名统一展示。"""
 
     groups: dict[str, dict[str, list[Repository]]]
     duplicates: set[str]

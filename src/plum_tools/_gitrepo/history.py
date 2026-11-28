@@ -36,11 +36,13 @@ def _read_history(repo: Repository) -> tuple[set[str], str]:
         return set(), str(exc)
 
 
-def compare_duplicate_heads(repos: list[Repository]) -> None:
-    """为重复组填充逐对目录关系，读取失败时保留原因且允许完整副本补充缓存。"""
+def compare_duplicate_heads(repos: list[Repository], group_by: str = "remote") -> None:
+    """按 group_by 为重复组填充目录关系，读取失败时保留原因并复用完整副本。"""
     # 同一提交的完整可达集可跨克隆复用，失败副本不占缓存，允许后续完整副本补齐。
     histories: dict[str, set[str]] = {}
-    for group in duplicate_groups(repos):
+    for repo in repos:
+        repo.commit_relations.clear()
+    for group in duplicate_groups(repos, group_by):
         reasons = {repo.path: _read_head(repo) for repo in group}
         heads = {repo.path: repo.commit if not reasons[repo.path] else "" for repo in group}
         if len({repo.commit for repo in group if repo.commit}) > 1:
@@ -49,8 +51,6 @@ def compare_duplicate_heads(repos: list[Repository]) -> None:
                     history, reasons[repo.path] = _read_history(repo)
                     if history:
                         histories[repo.commit] = history
-        for repo in group:
-            repo.commit_relations.clear()
         for left, right in combinations(group, 2):
             status, left_only, right_only = compare_commits(
                 heads[left.path],

@@ -35,6 +35,7 @@ from plum_tools._cleanup.constants import (
     PackageChecks,
     ScanTuning,
 )
+from plum_tools.utils.printer import display_path_text
 
 if TYPE_CHECKING:
     from .models import Candidate
@@ -42,8 +43,8 @@ if TYPE_CHECKING:
 
 
 def display(path: Path | str) -> str:
-    """转义路径中的换行和控制字符，返回适合终端显示的文本。"""
-    return json.dumps(str(path), ensure_ascii=False)
+    """缩短 Home 路径并转义换行和控制字符，返回适合终端显示的文本。"""
+    return json.dumps(display_path_text(str(path)), ensure_ascii=False)
 
 
 def is_within(path: Path, parent: Path) -> bool:

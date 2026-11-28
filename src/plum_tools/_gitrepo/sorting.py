@@ -28,10 +28,11 @@ def _repository_value(repo: Repository, name: str) -> str | int | None:
 def sorted_repository_groups(
     groups: dict[str, list[Repository]], sort: list[SortField] | None
 ) -> dict[str, list[Repository]]:
-    """返回按组内首项排列的新仓库组，保留组内排序和仓库合并关系。"""
+    """默认按提交时间降序排列组内目录，显式排序以组内首项决定组间顺序。"""
     keys = {field.value: partial(_repository_value, name=field.value) for field in RepositorySortField}
+    group_sort = sort or [SortField(RepositorySortField.COMMIT_TIME)]
     ordered = [
-        (key, sort_items(sorted(group, key=lambda item: item.path), sort, keys))
+        (key, sort_items(sorted(group, key=lambda item: item.path), group_sort, keys))
         for key, group in sorted(groups.items())
     ]
     # 合并仓库必须相邻，以组内排序首项决定组间顺序，避免拆散克隆与 worktree。

@@ -12,6 +12,7 @@ from plum_tools._find_imports.reporting import _map_modules, _print_results
 from plum_tools._find_imports.scanner import FindMode, ImportScanReport, find_imports
 from plum_tools.utils.cli import cli_entry
 from plum_tools.utils.parser import add_compact_argument, add_extra_argument, get_base_parser
+from plum_tools.utils.printer import display_paths
 from plum_tools.utils.sorting import add_sort_argument, sort_items
 
 
@@ -89,19 +90,21 @@ def main() -> None:
     modules = sort_items(modules, args.sort, {name: itemgetter(name) for name in ("name", "package_name", "mode")})
     if args.json_output:
         json.dump(
-            {
-                "schema_version": 1,
-                "project_dir": str(Path(args.project_dir).expanduser().absolute()),
-                "mode": args.mode,
-                "summary": {
-                    "file_count": report.file_count,
-                    "scanned_file_count": report.scanned_file_count,
-                    "module_count": len(modules),
-                    "error_count": len(report.errors),
-                },
-                "modules": modules,
-                "errors": report.errors,
-            },
+            display_paths(
+                {
+                    "schema_version": 1,
+                    "project_dir": str(Path(args.project_dir).expanduser().absolute()),
+                    "mode": args.mode,
+                    "summary": {
+                        "file_count": report.file_count,
+                        "scanned_file_count": report.scanned_file_count,
+                        "module_count": len(modules),
+                        "error_count": len(report.errors),
+                    },
+                    "modules": modules,
+                    "errors": report.errors,
+                }
+            ),
             sys.stdout,
             ensure_ascii=False,
             indent=2,

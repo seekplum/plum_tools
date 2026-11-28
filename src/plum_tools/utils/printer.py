@@ -10,6 +10,7 @@
 #=============================================================================
 """
 
+import re
 from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
@@ -26,6 +27,23 @@ def display_path(path: str | Path) -> str:
     home = str(Path.home())
     if value == home or value.startswith(f"{home}/"):
         return f"~{value[len(home) :]}"
+    return value
+
+
+def display_path_text(text: str) -> str:
+    """缩短说明或错误消息中的 Home 路径，按路径边界匹配并保留远程地址。"""
+    home = re.escape(str(Path.home()))
+    return re.sub(rf"(?<![\w/.:@-]){home}(?=/|$|[\s\"'，。：；、）)\]}}])", "~", text)
+
+
+def display_paths(value: Any) -> Any:
+    """复制报告容器，缩短路径及消息中的 Home 前缀，供输出使用。"""
+    if isinstance(value, str):
+        return display_path_text(value)
+    if isinstance(value, dict):
+        return {key: display_paths(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [display_paths(item) for item in value]
     return value
 
 
@@ -105,7 +123,7 @@ def print_ok(text: Any) -> None:
     :param text 要打印的信息
     :example text "ok"
     """
-    fmt = get_green(text)
+    fmt = get_green(display_path_text(str(text)))
     print_text(fmt)
 
 
@@ -115,7 +133,7 @@ def print_warn(text: Any) -> None:
     :param text 要打印的信息
     :example text "warn"
     """
-    fmt = get_yellow(text)
+    fmt = get_yellow(display_path_text(str(text)))
     print_text(fmt)
 
 
@@ -125,5 +143,5 @@ def print_error(text: Any) -> None:
     :param text 要打印的信息
     :example text "error"
     """
-    fmt = get_red(text)
+    fmt = get_red(display_path_text(str(text)))
     print_text(fmt)

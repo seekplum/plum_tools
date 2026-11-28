@@ -17,6 +17,7 @@ from rich.tree import Tree
 from plum_tools._cleanup.constants import CATEGORY_LABELS, Command, PruneAction, SnapshotMode
 from plum_tools._cleanup.filesystem import display, format_reason, human_size, is_within
 from plum_tools._cleanup.models import Candidate, ToolTask
+from plum_tools.utils.printer import display_path, display_path_text, display_paths
 from plum_tools.utils.sorting import sort_items
 
 if TYPE_CHECKING:
@@ -32,42 +33,44 @@ class CleanupReporter:
 
     def report_data(self) -> dict:
         """返回候选与工具详情，未计量的数量和占用在 JSON 中使用 null。"""
-        return {
-            "mode": self.state.args.command,
-            "action": self.state.args.prune_action,
-            "estimated_bytes": (
-                None
-                if any(item.size is None for item in self.state.candidates)
-                else sum(item.size for item in self.state.candidates)
-            ),
-            "measured_bytes": sum(item.size or 0 for item in self.state.candidates),
-            "unmeasured_candidates": sum(item.size is None for item in self.state.candidates),
-            "candidates": [
-                {
-                    "path": str(item.path),
-                    "category": item.category,
-                    "bytes": item.size,
-                    "files": item.files,
-                    "reason": format_reason(item.reason),
-                    "rebuild": item.rebuild,
-                    "snapshot": item.snapshot,
-                }
-                for item in self._sorted_candidates(self.state.candidates)
-            ],
-            "tools": [
-                {
-                    "name": item.name,
-                    "category": item.category,
-                    "command": item.command,
-                    "scope": item.scope,
-                    "preview": item.preview,
-                    "environment": item.environment,
-                }
-                for item in self.state.tasks
-            ],
-            "notes": [note.message() for note in self.state.notes],
-            "errors": self.state.errors,
-        }
+        return display_paths(
+            {
+                "mode": self.state.args.command,
+                "action": self.state.args.prune_action,
+                "estimated_bytes": (
+                    None
+                    if any(item.size is None for item in self.state.candidates)
+                    else sum(item.size for item in self.state.candidates)
+                ),
+                "measured_bytes": sum(item.size or 0 for item in self.state.candidates),
+                "unmeasured_candidates": sum(item.size is None for item in self.state.candidates),
+                "candidates": [
+                    {
+                        "path": str(item.path),
+                        "category": item.category,
+                        "bytes": item.size,
+                        "files": item.files,
+                        "reason": format_reason(item.reason),
+                        "rebuild": item.rebuild,
+                        "snapshot": item.snapshot,
+                    }
+                    for item in self._sorted_candidates(self.state.candidates)
+                ],
+                "tools": [
+                    {
+                        "name": item.name,
+                        "category": item.category,
+                        "command": item.command,
+                        "scope": item.scope,
+                        "preview": item.preview,
+                        "environment": item.environment,
+                    }
+                    for item in self.state.tasks
+                ],
+                "notes": [note.message() for note in self.state.notes],
+                "errors": self.state.errors,
+            }
+        )
 
     def report(self) -> None:
         """按类别与清理依据展示汇总及路径，JSON 模式仅输出原始数据。"""
@@ -193,7 +196,7 @@ class CleanupReporter:
             if note.reason == "已保存清理计划":
                 continue
             label = next((label for category, label in CATEGORY_LABELS.items() if note.reason == category), note.reason)
-            groups.setdefault(label, []).append(note.description())
+            groups.setdefault(label, []).append(display_path_text(note.description()))
         if groups:
             self.state.console.rule("跳过与说明", style="yellow")
             for label, details in groups.items():
@@ -207,14 +210,14 @@ class CleanupReporter:
                 style="red",
             )
             for message in self.state.errors:
-                self.state.error_console.print(Text(message, style="bold red"))
+                self.state.error_console.print(Text(display_path_text(message), style="bold red"))
 
     def _report_plan(self) -> None:
         """集中展示实际计划路径和对应执行命令。"""
 
         command = ["pclean", Command.RUN]
         if not self.state.args.default_plan:
-            command.extend(["--from-plan", str(self.state.plan_path)])
+            command.extend(["--from-plan", display_path(self.state.plan_path)])
         text = Text(f"计划: {self._display_path(self.state.plan_path)}\n", style="bright_white")
         text.append(shlex.join(command), style="bold green")
         self.state.console.print(Panel(text, title="执行此计划", border_style="green"))

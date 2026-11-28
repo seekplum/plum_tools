@@ -14,6 +14,7 @@ from plum_tools._fork_check.repositories import (
 )
 from plum_tools.utils.cli import cli_entry
 from plum_tools.utils.parser import add_compact_argument, get_base_parser
+from plum_tools.utils.printer import display_path_text
 from plum_tools.utils.sorting import add_sort_argument, sort_items
 
 
@@ -90,7 +91,7 @@ def main() -> None:
             for index, fork, parent in pairs
         ]
     except (OSError, ValueError, RuntimeError) as exc:
-        parser.error(f"无法检查仓库：{exc}")
+        parser.error(f"无法检查仓库：{display_path_text(str(exc))}")
     statuses = {RepoStatus[name] for name in args.status or ()}
     rows = sort_items(
         rows,

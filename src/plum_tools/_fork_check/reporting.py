@@ -9,7 +9,7 @@ from rich.table import Table
 from rich.text import Text
 
 from plum_tools._fork_check.repositories import RepoRow, RepoStatus
-from plum_tools.utils.printer import compact_table
+from plum_tools.utils.printer import compact_table, display_path, display_paths
 
 # 状态颜色供表格和全量统计复用，文字仍保留完整含义。
 _STATUS_STYLES = {
@@ -69,7 +69,7 @@ def _print_results(
     console = Console()
     console.print(Text("目标目录：", style="bold"))
     for label, path in targets.items():
-        console.print(Text.assemble((f"  {label}", "cyan"), f"  {path}"))
+        console.print(Text.assemble((f"  {label}", "cyan"), f"  {display_path(path)}"))
     if statuses:
         console.print(Text("筛选状态：" + ", ".join(status.value for status in RepoStatus if status in statuses)))
     selected, counts = _select_rows(rows, statuses)
@@ -93,34 +93,36 @@ def _print_json_results(
 ) -> None:
     selected, counts = _select_rows(rows, statuses)
     json.dump(
-        {
-            "schema_version": 1,
-            "command": "pforkcheck",
-            "options": {
-                "source": "file" if data_path is not None else "pairs",
-                "data_path": str(data_path) if data_path is not None else None,
-                "statuses": [status.name for status in RepoStatus if status in statuses],
-            },
-            "targets": {label: str(path) for label, path in targets.items()},
-            "summary": {
-                "pair_count": len(rows),
-                "shown_pair_count": len(selected),
-                "skipped_count": skipped,
-                "status_counts": {status.name: count for status, count in counts.items()},
-            },
-            "pairs": [
-                {
-                    "index": row.index,
-                    "status": row.status.name,
-                    "status_label": row.status.value,
-                    "fork": row.fork,
-                    "parent": row.parent,
-                    "fork_hits": list(row.fork_hits),
-                    "parent_hits": list(row.parent_hits),
-                }
-                for row in selected
-            ],
-        },
+        display_paths(
+            {
+                "schema_version": 1,
+                "command": "pforkcheck",
+                "options": {
+                    "source": "file" if data_path is not None else "pairs",
+                    "data_path": str(data_path) if data_path is not None else None,
+                    "statuses": [status.name for status in RepoStatus if status in statuses],
+                },
+                "targets": {label: str(path) for label, path in targets.items()},
+                "summary": {
+                    "pair_count": len(rows),
+                    "shown_pair_count": len(selected),
+                    "skipped_count": skipped,
+                    "status_counts": {status.name: count for status, count in counts.items()},
+                },
+                "pairs": [
+                    {
+                        "index": row.index,
+                        "status": row.status.name,
+                        "status_label": row.status.value,
+                        "fork": row.fork,
+                        "parent": row.parent,
+                        "fork_hits": list(row.fork_hits),
+                        "parent_hits": list(row.parent_hits),
+                    }
+                    for row in selected
+                ],
+            }
+        ),
         sys.stdout,
         ensure_ascii=False,
         indent=2,

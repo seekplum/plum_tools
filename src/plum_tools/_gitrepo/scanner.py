@@ -180,7 +180,7 @@ def scan_projects(  # pylint: disable=too-many-arguments
             **({"ignored_statuses": ignored_statuses} if ignored_statuses else {}),
         )
         progress.update(progress.checking, description="比较重复仓库")
-        compare_duplicate_heads(repos)
+        compare_duplicate_heads(repos, group_by)
     if json_output:
         report = _build_scan_report(repos, errors, group_by, statuses, host_filter, sort)
         write_json_result(

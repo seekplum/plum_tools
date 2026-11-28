@@ -61,16 +61,18 @@ def test_host_filter_preserves_grouping_and_totals(group_by: str, regex: bool, d
         host_filter,
     )
     rendered = output.getvalue()
-    assert "github.com" in rendered
+    assert ("github.com" in rendered) is (group_by == "remote")
     assert "/one/project" in rendered
     assert "/two/project" in rendered
-    assert "重复克隆" in rendered
-    assert ("git.xxx.net" in rendered) is (not duplicates_only)
+    assert ("同名多目录" if group_by == "name" else "重复克隆") in rendered
+    assert ("git.xxx.net" in rendered) is (group_by == "remote" and not duplicates_only)
     assert "gitlab.com" not in rendered
     assert "/local/project.git" not in rendered
     assert "无远程 / 无法识别" not in rendered
     assert "扫描 6 个目录，6 个独立仓库" in rendered
-    assert f"展示 {1 if duplicates_only else 2}/5 个仓库组" in rendered
+    shown = 1 if group_by == "name" or duplicates_only else 2
+    total = 4 if group_by == "name" else 5
+    assert f"展示 {shown}/{total} 个仓库组" in rendered
 
 
 @pytest.mark.parametrize("pattern", ["*", "unmatched.example"])
@@ -205,9 +207,14 @@ def test_scan_json_filtering_preserves_all_scan_totals(
             remote_url="github.com/other/project",
             bare=True,
             errors=['fetch 失败："断开"\n请重试'],
+            commit="a" * 40,
         ),
         Repository(
-            "/worktrees/project", common_dir="/three/.git", remote_url="github.com/other/project", worktree=True
+            "/worktrees/project",
+            common_dir="/three/.git",
+            remote_url="github.com/other/project",
+            worktree=True,
+            commit="a" * 40,
         ),
         Repository("/four/hidden", common_dir="/four/.git", remote_url="gitlab.com/team/hidden"),
         Repository("/five/local", common_dir="/five/.git", remote_url="/local/project.git"),
@@ -257,7 +264,7 @@ def test_scan_json_filtering_preserves_all_scan_totals(
     }
     assert payload["summary"] == {
         "repository_count": 7,
-        "shown_repository_count": 2 if duplicates_only else 4,
+        "shown_repository_count": 2 if duplicates_only and group_by == "remote" else 4,
         "independent_repository_count": 6,
         "group_count": 5 if group_by == "remote" else 4,
         "shown_group_count": 2 if group_by == "remote" and not duplicates_only else 1,
@@ -269,7 +276,7 @@ def test_scan_json_filtering_preserves_all_scan_totals(
     rows = {item["path"]: item for item in payload["repositories"]}
     assert set(rows) == (
         {"/one/project", "/two/project"}
-        if duplicates_only
+        if duplicates_only and group_by == "remote"
         else {
             "/one/project",
             "/two/project",
@@ -300,7 +307,10 @@ def test_scan_json_filtering_preserves_all_scan_totals(
         "commit_time": None,
         "commit": "a" * 40,
         "commit_relations": [
-            {"path": "/two/project", "status": "equal", "local_only": 0, "other_only": 0, "reason": ""}
+            {"path": path, "status": "equal", "local_only": 0, "other_only": 0, "reason": ""}
+            for path in (
+                ["/two/project", "/three/project", "/worktrees/project"] if group_by == "name" else ["/two/project"]
+            )
         ],
         "latest_commit_time": False,
         "tied_latest_commit_time": False,
@@ -308,14 +318,14 @@ def test_scan_json_filtering_preserves_all_scan_totals(
         "failed": False,
     }
     assert rows["/two/project"]["has_issues"] is False
-    if not duplicates_only:
+    if not duplicates_only or group_by == "name":
         assert rows["/three/project"]["errors"] == ['fetch 失败："断开"\n请重试']
         assert rows["/three/project"]["failed"] is True
         assert rows["/three/project"]["has_issues"] is True
         assert rows["/three/project"]["kind"] == "bare"
-        assert rows["/three/project"]["duplicate_clone"] is False
+        assert rows["/three/project"]["duplicate_clone"] is (group_by == "name")
         assert rows["/worktrees/project"]["kind"] == "worktree"
-        assert rows["/worktrees/project"]["duplicate_clone"] is False
+        assert rows["/worktrees/project"]["duplicate_clone"] is (group_by == "name")
     assert payload["directory_errors"] == [{"path": error.path, "reason": error.reason}]
     assert captured.err == ""
     assert collector.call_count == 1

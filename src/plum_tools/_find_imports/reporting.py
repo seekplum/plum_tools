@@ -5,7 +5,7 @@ from rich.table import Table
 from rich.text import Text
 
 from plum_tools._find_imports.scanner import FindMode, ImportScanReport, ModuleDict
-from plum_tools.utils.printer import compact_table, print_columns
+from plum_tools.utils.printer import compact_table, display_path, display_path_text, print_columns
 
 # 补全导入名与安装包名不一致的常用依赖。
 MODULE_NAME_PAIRS = {
@@ -74,7 +74,7 @@ def _print_results(
         errors.add_column("路径", overflow="fold", ratio=2)
         errors.add_column("原因", overflow="fold", ratio=3, style="red")
         for error in report.errors:
-            errors.add_row(Text(error["path"]), Text(error["reason"]))
+            errors.add_row(Text(display_path(error["path"])), Text(display_path_text(error["reason"])))
         console.print(errors)
     console.print(
         f"扫描 {report.scanned_file_count}/{report.file_count} 个文件，展示 {len(modules)} 个模块，"

@@ -10,12 +10,13 @@ from threading import Lock
 
 from rich.console import Console
 from rich.progress import BarColumn, Progress, TextColumn, TimeElapsedColumn
+from rich.style import Style
 from rich.table import Table
 from rich.text import Text
 
 from plum_tools._gitrepo.grouping import _build_scan_report, _remote_host, _repository_statuses
 from plum_tools._gitrepo.models import DirectoryScanError, Repository, _ScanReport
-from plum_tools.utils.printer import compact_table, display_path
+from plum_tools.utils.printer import compact_table, display_path, display_path_text, display_paths
 from plum_tools.utils.sorting import SortField
 
 
@@ -85,14 +86,16 @@ def write_json_result(
 ) -> None:
     """将 command 的仓库、目录错误、统计及选项以版本化 JSON 写入 stdout。"""
     json.dump(
-        {
-            "schema_version": schema_version,
-            "command": command,
-            "options": options,
-            "summary": summary,
-            "repositories": repositories,
-            "directory_errors": [asdict(error) for error in errors],
-        },
+        display_paths(
+            {
+                "schema_version": schema_version,
+                "command": command,
+                "options": options,
+                "summary": summary,
+                "repositories": repositories,
+                "directory_errors": [asdict(error) for error in errors],
+            }
+        ),
         sys.stdout,
         ensure_ascii=False,
         indent=2,
@@ -119,7 +122,7 @@ def print_directory_errors(console: Console, errors: list[DirectoryScanError], *
     for reason, paths in sorted(grouped.items()):
         for index, path in enumerate(sorted(paths)):
             table.add_row(
-                Text(reason if index == 0 else ""),
+                Text(display_path_text(reason) if index == 0 else ""),
                 Text(display_path(path)),
                 end_section=not compact and index == len(paths) - 1,
             )
@@ -131,9 +134,10 @@ def _group_label(
 ) -> Text:
     if group_by == "remote":
         key = key.removeprefix(f"{_remote_host(key)}/") if any(repo.remote_urls for repo in repos) else Path(key).name
-    label = Text(key, style="bold cyan")
+    label = Text(display_path(key), style="bold cyan")
     if any(repo.path in duplicates for repo in repos):
-        label.append(" · 重复克隆" if compact else "\n重复克隆", style="yellow")
+        duplicate_label = "同名多目录" if group_by == "name" else "重复克隆"
+        label.append((" · " if compact else "\n") + duplicate_label, style="yellow")
     if group_by == "name" and len({repo.remote_url for repo in repos if repo.remote_url}) > 1:
         label.append(" · 同名仓库（远程不同）" if compact else "\n同名仓库（远程不同）", style="yellow")
     return label
@@ -151,7 +155,7 @@ def _repository_cells(  # noqa: C901
     elif group_by == "name" and repo.remote_url:
         separator = " · " if compact else "\n"
         remote = f"{remote}{separator}{display_path(repo.remote_url)}"
-    status = Text((" · " if compact else "\n").join(repo.issues), style="yellow")
+    status = Text(display_path_text((" · " if compact else "\n").join(repo.issues)), style="yellow")
     if detail:
         details = []
         for change in repo.changes:
@@ -165,17 +169,17 @@ def _repository_cells(  # noqa: C901
         for line in details:
             if status:
                 status.append("\n")
-            status.append(line)
+            status.append(display_path_text(line))
     for error in repo.errors:
         if status:
             status.append("\n")
-        status.append(f"检查失败：{error}", style="red")
+        status.append(f"检查失败：{display_path_text(error)}", style="red")
     if not repo.issues and not repo.errors:
         clean = "工作区干净，与跟踪引用一致" if not repo.bare else "与跟踪引用一致"
         if compact:
             clean = "干净 / 跟踪一致" if not repo.bare else "跟踪一致"
         status.append(clean_label or clean, style="green")
-    return Text(f"{display_path(repo.path)}{kind}"), Text(repo.branch or "—"), Text(remote), status
+    return Text.assemble((display_path(repo.path), "bold"), kind), Text(repo.branch or "—"), Text(remote), status
 
 
 def _print_host_table(  # pylint: disable=too-many-arguments,too-many-locals
@@ -193,7 +197,7 @@ def _print_host_table(  # pylint: disable=too-many-arguments,too-many-locals
 ) -> None:
     repos = [repo for group in groups.values() for repo in group]
     table = Table(
-        title=Text(host, style="bold cyan"),
+        title=Text(host or "Git 仓库（按目录名分组）", style="bold cyan"),
         caption=Text(
             f"{len(groups)} 个仓库组 · {len(repos)} 个目录 · "
             f"{len({repo.common_dir for repo in repos if repo.common_dir})} 个独立仓库"
@@ -217,10 +221,12 @@ def _print_host_table(  # pylint: disable=too-many-arguments,too-many-locals
                 cells[0].append(f" · HEAD {repo.commit[:7] or '未知'}", style="cyan")
             if latest_paths and repo.path in latest_paths:
                 label = "提交时间并列最新" if tied_latest_paths and repo.path in tied_latest_paths else "提交时间最新"
-                cells[0].append(f" · {label}", style="bold cyan")
+                cells[0].append(f" · {label}", style="cyan")
             if detail:
                 for relation in repo.commit_relations:
-                    cells[0].append(f"\n{relation.label()}", style=relation.status.style)
+                    cells[0].append(
+                        f"\n{relation.label()}", style=Style.parse(relation.status.style) + Style(bold=False)
+                    )
             if not detail:
                 cells = (cells[0], cells[-1])
             # 组内留空仓库列形成纵向合并，紧凑模式取消组间横线以节省行数。
@@ -235,10 +241,10 @@ def _print_host_table(  # pylint: disable=too-many-arguments,too-many-locals
 def _scan_json_repositories(report: _ScanReport) -> list[dict]:
     return [
         {
-            **asdict(repo),
+            **display_paths(asdict(repo)),
             "statuses": sorted(_repository_statuses(repo, report.duplicates)),
-            "host": host,
-            "group_key": key,
+            "host": host or _remote_host(min(repo.remote_urls, default="")),
+            "group_key": display_path(key),
             "kind": "bare" if repo.bare else "worktree" if repo.worktree else "normal",
             "latest_commit_time": repo.path in report.latest_paths,
             "tied_latest_commit_time": repo.path in report.tied_latest_paths,

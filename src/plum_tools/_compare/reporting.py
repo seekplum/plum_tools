@@ -13,7 +13,7 @@ from plum_tools._compare.comparison import _split_remote
 from plum_tools._compare.history import GitComparison
 from plum_tools._compare.models import CompareResult, Comparison, ShowMode
 from plum_tools._compare.remote import EntryKind
-from plum_tools.utils.printer import compact_table, display_path
+from plum_tools.utils.printer import compact_table, display_path, display_paths
 
 
 def _report_table(rows: Sequence[Comparison], path_count: int, identical: bool, *, compact: bool = False) -> Table:
@@ -117,10 +117,10 @@ def _print_json_report(
                 "schema_version": 1,
                 "command": "pcompare",
                 "paths": [
-                    str(path) if _split_remote(path) is not None else str(Path(path).expanduser().absolute())
+                    str(path) if _split_remote(path) is not None else display_path(Path(path).expanduser().absolute())
                     for path in paths
                 ],
-                "options": options,
+                "options": display_paths(options),
                 **({"git": asdict(git)} if git else {}),
                 "summary": {
                     "entry_count": len(comparisons),
@@ -137,15 +137,23 @@ def _print_json_report(
                         "entries": [
                             (
                                 {
-                                    "path": str(entry.path),
+                                    "path": (
+                                        display_path(entry.path)
+                                        if _split_remote(paths[index]) is None
+                                        else str(entry.path)
+                                    ),
                                     "kind": entry.kind,
                                     "size": entry.size,
-                                    "target": entry.target,
+                                    "target": (
+                                        display_path(entry.target)
+                                        if _split_remote(paths[index]) is None
+                                        else entry.target
+                                    ),
                                 }
                                 if entry is not None
                                 else None
                             )
-                            for entry in item.entries
+                            for index, entry in enumerate(item.entries)
                         ],
                     }
                     for item in comparisons

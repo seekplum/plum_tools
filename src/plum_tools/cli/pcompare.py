@@ -10,6 +10,7 @@ from plum_tools._compare.models import CompareExitCode, CompareResult, ShowMode
 from plum_tools._compare.reporting import _print_json_report, print_report
 from plum_tools.utils.cli import cli_entry
 from plum_tools.utils.parser import add_compact_argument, get_base_parser
+from plum_tools.utils.printer import display_path_text
 from plum_tools.utils.sorting import add_sort_argument, sort_items
 
 
@@ -151,7 +152,7 @@ def main() -> None:
                 git=git,
             )
     except (OSError, ValueError) as exc:
-        Console(stderr=True).print(Text(f"比较失败：{exc}", style="red"))
+        Console(stderr=True).print(Text(f"比较失败：{display_path_text(str(exc))}", style="red"))
         raise SystemExit(CompareExitCode.ERROR) from exc
     raise SystemExit(
         CompareExitCode.DIFFERENT

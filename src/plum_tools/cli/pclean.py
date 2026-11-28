@@ -10,6 +10,7 @@ from plum_tools._cleanup.constants import PROJECT_CATEGORIES, Command
 from plum_tools._cleanup.filesystem import Trash
 from plum_tools._cleanup.service import run
 from plum_tools.utils.cli import cli_entry
+from plum_tools.utils.printer import display_path_text
 
 
 @cli_entry
@@ -35,7 +36,7 @@ def main() -> int:
     try:
         return run(args, trash)
     except (OSError, ValueError, subprocess.SubprocessError) as exc:
-        print(f"已停止: {exc}", file=sys.stderr)
+        print(f"已停止: {display_path_text(str(exc))}", file=sys.stderr)
         return 1
     except EOFError:
         print("\n已取消。", file=sys.stderr)

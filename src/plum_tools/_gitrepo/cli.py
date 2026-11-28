@@ -33,8 +33,8 @@ def add_scan_parser(parser: argparse.ArgumentParser) -> None:
     subparsers = parser.add_subparsers(dest="command", required=True, title="子命令", metavar="{scan}")
     scan = subparsers.add_parser(
         "scan",
-        help="扫描 Git 仓库，按远程主机分表并合并展示",
-        description="扫描 Git 仓库，按远程主机分表，合并展示同一仓库的多个本地克隆。",
+        help="扫描 Git 仓库，按远程关联或目录名合并展示",
+        description="扫描 Git 仓库，remote 模式按远程主机分表，name 模式在一张表内按目录名合并展示。",
         epilog=(
             "示例：\n"
             "  gitrepo scan -p ~/PythonProjects --status duplicate\n"
@@ -45,7 +45,10 @@ def add_scan_parser(parser: argparse.ArgumentParser) -> None:
             "  gitrepo scan -p . --host-regex '.*\\.xxx\\.net|github\\.com' --json\n\n"
             "远程分组依据全部远程地址的直接或间接关联。\n"
             "默认只与本地缓存的远程跟踪引用比较，可用 --fetch 更新引用。\n\n"
-            "子模块检查本地改动，重复仓库统计和提交对比仅包含独立克隆及其普通 worktree。\n\n"
+            "重复状态、统计和提交对比使用 --group-by 指定的分组依据。\n"
+            "name 模式跨主机按目录名判断重复、比较提交和标记最新时间，统一在一张表内展示。\n"
+            "子模块检查本地改动，重复仓库统计和提交对比仅包含独立仓库及其普通 worktree。\n"
+            "终端和 JSON 输出将当前用户 Home 路径缩写为 ~。\n\n"
             "状态（默认 all，多个值匹配任一）：\n" + "\n".join(f"  {status:<16} {status.desc}" for status in Status)
         ),
     )
@@ -53,7 +56,8 @@ def add_scan_parser(parser: argparse.ArgumentParser) -> None:
     add_sort_argument(
         scan,
         {field.value: field.desc for field in RepositorySortField},
-        default_order="按远程主机、仓库组键、组内路径依次升序",
+        default_order="remote 模式按主机及仓库组键升序，name 模式按目录名升序；"
+        "组内按提交时间降序，同时间按路径升序，无提交时间排最后",
     )
     scan.add_argument(
         "--json",
@@ -87,7 +91,7 @@ def add_scan_parser(parser: argparse.ArgumentParser) -> None:
         "--group-by",
         choices=("remote", "name"),
         default="remote",
-        help="表内仓库合并依据：remote 全部远程地址的关联组、name 目录名；默认 remote",
+        help="重复判断及提交对比依据：remote 按远程关联并按主机分表、name 跨主机按目录名合并到一张表；默认 remote",
     )
     scan.add_argument(
         "--status",
@@ -109,11 +113,11 @@ def add_scan_parser(parser: argparse.ArgumentParser) -> None:
         "--host",
         dest="host_filter",
         type=compile_host_glob,
-        help="按通配符筛选展示主机，多个模式用 | 分隔，例如 '*.xxx.net|github.com'；默认不筛选",
+        help="按通配符筛选仓库远程主机，多个模式用 | 分隔，例如 '*.xxx.net|github.com'；默认不筛选",
     )
     hosts.add_argument(
         "--host-regex",
         dest="host_filter",
         type=compile_host_regex,
-        help="按正则完整匹配展示主机，默认不筛选，与 --host 互斥；两种匹配均不区分大小写",
+        help="按正则完整匹配仓库远程主机，默认不筛选，与 --host 互斥；两种匹配均不区分大小写",
     )

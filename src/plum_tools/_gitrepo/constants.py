@@ -8,7 +8,7 @@ class Status(DocStrEnum):
 
     ALL = "all", "全部"
     ISSUES = "issues", "存在异常或检查失败"
-    DUPLICATE = "duplicate", "重复克隆"
+    DUPLICATE = "duplicate", "当前分组内存在多个独立仓库"
     WORKTREE = "worktree", "链接工作树"
     CLEAN = "clean", "状态正常"
     STAGED = "staged", "暂存"

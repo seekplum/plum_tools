@@ -321,7 +321,7 @@ def test_tied_timestamps_keep_distinct_heads_and_literal_paths(compact: bool, de
 
 @pytest.mark.parametrize("group_by", ["remote", "name"])
 def test_filter_preserves_full_duplicate_context(group_by: str) -> None:
-    repos = [_repo("/a", "a" * 40), _repo("/b", "b" * 40), _repo("/c", "b" * 40)]
+    repos = [_repo("/a/project", "a" * 40), _repo("/b/project", "b" * 40), _repo("/c/project", "b" * 40)]
     repos[0].statuses = ["untracked"]
     repos[0].issues = ["未跟踪 1"]
     repos[0].commit_time = 1
@@ -330,16 +330,16 @@ def test_filter_preserves_full_duplicate_context(group_by: str) -> None:
         "plum_tools._gitrepo.history._read_history",
         side_effect=[({repos[0].commit}, ""), ({repos[0].commit, repos[1].commit}, "")],
     ) as history:
-        compare_duplicate_heads(repos)
+        compare_duplicate_heads(repos, group_by)
     history.assert_has_calls([mock.call(repos[0]), mock.call(repos[1])])
     assert history.call_count == 2
     report = _build_scan_report(repos, [], group_by, ("untracked",), None)
     rows = _scan_json_repositories(report)
     assert len(rows) == 1
-    assert rows[0]["path"] == "/a"
+    assert rows[0]["path"] == "/a/project"
     assert rows[0]["latest_commit_time"] is rows[0]["tied_latest_commit_time"] is False
-    assert {relation["path"] for relation in rows[0]["commit_relations"]} == {"/b", "/c"}
-    assert report.latest_paths == report.tied_latest_paths == {"/b", "/c"}
+    assert {relation["path"] for relation in rows[0]["commit_relations"]} == {"/b/project", "/c/project"}
+    assert report.latest_paths == report.tied_latest_paths == {"/b/project", "/c/project"}
     assert report.summary["repository_count"] == 3
     assert report.summary["duplicate_group_count"] == 1
 
