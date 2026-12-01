@@ -272,9 +272,9 @@ def test_forkcheck_sorts_by_hits_then_source_index(
     output = capsys.readouterr().out
     if "--json" in format_args:
         payload = json.loads(output)
-        assert [row["index"] for row in payload["pairs"]] == [2, 1]
+        assert [row["index"] for row in payload["pairs"]] == [1, 2]
     else:
-        assert output.index("SORT_BETA") < output.index("SORT_ALPHA")
+        assert output.index("SORT_BETA") > output.index("SORT_ALPHA")
 
 
 @pytest.mark.parametrize("format_args", [[], ["--compact"], ["--json"]])

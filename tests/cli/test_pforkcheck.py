@@ -11,7 +11,7 @@ from plum_tools._fork_check.repositories import (
 )
 from plum_tools.cli.pforkcheck import build_parser, main
 
-# 使用不同仓库名，避免平铺目录匹配使 fork 和父仓库同时命中。
+# 覆盖仓库对的四种存在状态。
 _PAIRS = (
     ("alice/both", "upstream/base-both"),
     ("alice/fork", "upstream/base-fork"),
@@ -138,6 +138,65 @@ def test_main_filters_multiple_statuses_but_keeps_full_summary(
     assert "全量统计，表格按筛选显示" in output
 
 
+@pytest.mark.parametrize("json_output", [False, True])
+@pytest.mark.parametrize("status", [None, "BOTH"])
+def test_main_does_not_report_parent_owner_directories_as_existing_forks(
+    json_output: bool,
+    status: str | None,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    pairs = (("guojiaqi/codewar", "CodeWar/codewar"), ("guojiaqi/sms", "sms/sms"))
+    for _, parent in pairs:
+        (tmp_path / parent).mkdir(parents=True)
+    source = tmp_path / "fork.txt"
+    source.write_text("".join(f"{fork} {parent}\n" for fork, parent in pairs), encoding="utf-8")
+    arguments = ["pforkcheck", "--data", str(source), "--target", str(tmp_path)]
+    if status is not None:
+        arguments += ["--status", status]
+    if json_output:
+        arguments.append("--json")
+    monkeypatch.setattr("sys.argv", arguments)
+
+    main()
+
+    captured = capsys.readouterr()
+    assert captured.err == ""
+    shown_count = 0 if status else 2
+    if json_output:
+        payload = json.loads(captured.out)
+        assert payload["summary"] == {
+            "pair_count": 2,
+            "shown_pair_count": shown_count,
+            "skipped_count": 0,
+            "status_counts": {"BOTH": 0, "FORK_ONLY": 0, "PARENT_ONLY": 2, "NONE": 0},
+        }
+        assert payload["pairs"] == (
+            []
+            if status
+            else [
+                {
+                    "index": index,
+                    "status": "PARENT_ONLY",
+                    "status_label": "仅父仓库存在",
+                    "fork": fork,
+                    "parent": parent,
+                    "fork_hits": [],
+                    "parent_hits": ["T1"],
+                }
+                for index, (fork, parent) in enumerate(pairs, 1)
+            ]
+        )
+    else:
+        assert "仅父仓库存在 2" in captured.out
+        assert "fork 与父仓库均存在 0" in captured.out
+        assert f"检查 2 对 · 展示 {shown_count} 对" in captured.out
+        for fork, parent in pairs:
+            assert (fork in captured.out) is (status is None)
+            assert (parent in captured.out) is (status is None)
+
+
 @pytest.mark.parametrize("compact", [False, True])
 def test_main_empty_filter_result_keeps_unfiltered_counts(
     compact: bool, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
@@ -212,7 +271,7 @@ def test_main_compact_preserves_names_and_target_labels_without_borders(
     repository_roots: tuple[Path, Path], monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     first, second = repository_roots
-    (second / "both").mkdir()
+    (second / "alice/both").mkdir(parents=True)
     monkeypatch.setattr(
         "sys.argv",
         [

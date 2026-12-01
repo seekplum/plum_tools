@@ -91,6 +91,4 @@ def _load_pairs(path: Path) -> tuple[list[tuple[int, str, str]], int]:
 
 def _find_repo(repo: str, targets: dict[str, Path]) -> tuple[str, ...]:
     owner, name = repo.split("/")
-    return tuple(
-        label for label, root in targets.items() if _is_directory(root / owner / name) or _is_directory(root / name)
-    )
+    return tuple(label for label, root in targets.items() if _is_directory(root / owner / name))

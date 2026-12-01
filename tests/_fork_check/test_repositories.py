@@ -58,9 +58,9 @@ def test_resolve_targets_rejects_empty_missing_and_file_paths(
         _resolve_targets([value])
 
 
-def test_find_repo_matches_both_layouts_once_per_target(tmp_path: Path) -> None:
+def test_find_repo_matches_full_owner_and_name_in_multiple_targets(tmp_path: Path) -> None:
     first, second = tmp_path / "first", tmp_path / "second"
-    for path in (first / "owner/project", first / "project", second / "project"):
+    for path in (first / "owner/project", first / "project", second / "owner/project"):
         path.mkdir(parents=True)
 
     assert _find_repo("owner/project", {"T1": first, "T2": second}) == ("T1", "T2")
@@ -76,11 +76,21 @@ def test_find_repo_does_not_recurse_match_other_owners_or_accept_files(tmp_path:
     assert _find_repo("owner/project", {"T1": tmp_path}) == ()
 
 
-def test_find_repo_flat_layout_matches_different_owners(tmp_path: Path) -> None:
-    (tmp_path / "project").mkdir()
+def test_find_repo_does_not_match_flat_repository_for_any_owner(tmp_path: Path) -> None:
+    (tmp_path / "project/.git").mkdir(parents=True)
 
-    assert _find_repo("alice/project", {"T1": tmp_path}) == ("T1",)
-    assert _find_repo("upstream/project", {"T1": tmp_path}) == ("T1",)
+    assert _find_repo("alice/project", {"T1": tmp_path}) == ()
+    assert _find_repo("upstream/project", {"T1": tmp_path}) == ()
+
+
+@pytest.mark.parametrize("parent", ["sms/sms", "CodeWar/codewar"])
+def test_find_repo_does_not_treat_parent_owner_directory_as_fork(parent: str, tmp_path: Path) -> None:
+    (tmp_path / parent).mkdir(parents=True)
+    name = parent.split("/")[1]
+    (tmp_path / name).mkdir(exist_ok=True)
+
+    assert _find_repo(f"guojiaqi/{name}", {"T1": tmp_path}) == ()
+    assert _find_repo(parent, {"T1": tmp_path}) == ("T1",)
 
 
 def test_is_directory_handles_missing_children_under_files(tmp_path: Path) -> None:

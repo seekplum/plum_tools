@@ -42,7 +42,7 @@ def build_parser() -> argparse.ArgumentParser:
         "  pforkcheck --data ./repos.txt --target ~/projects/python ~/projects/web --status FORK_ONLY PARENT_ONLY\n"
         "  pforkcheck --data ./repos.txt --target ~/projects --json\n\n"
         "文件每行格式：<fork owner/repo> <父仓库 owner/repo>。\n"
-        "目录匹配：目标目录/owner/repo 或目标目录/repo；不递归扫描或校验 Git 元数据。\n\n"
+        "目录匹配：仅检查目标目录/owner/repo；不递归扫描或校验 Git 元数据。\n\n"
         "状态：\n" + "\n".join(f"  {status.name:<12} {status.value}" for status in RepoStatus)
     )
     source = parser.add_mutually_exclusive_group(required=True)
