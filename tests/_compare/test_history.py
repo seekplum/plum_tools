@@ -33,7 +33,9 @@ def test_equal_heads_skip_history() -> None:
 
 def test_cache_retries_failed_copy_and_uses_input_numbers() -> None:
     paths = ["/a", "/b", "/plain", "/c", "/d"]
-    with mock.patch("plum_tools._compare.history._history", side_effect=[set(), {"a"}, {"a", "b"}]) as history:
+    with mock.patch(
+        "plum_tools._compare.history._history", side_effect=[OSError("浅克隆历史不完整"), {"a"}, {"a", "b"}]
+    ) as history:
         report = compare_heads(paths, [_root("a", "a", None, "b", "b")])
     history.assert_has_calls([mock.call("/a", "a"), mock.call("/b", "a"), mock.call("/c", "b")])
     assert history.call_count == 3
@@ -58,12 +60,15 @@ def test_no_comparison_without_two_repositories(comparisons: list[Comparison]) -
 def test_empty_head_is_unknown() -> None:
     report = compare_heads(["/a", "/b"], [_root("", "a")])
     assert report is not None
-    assert report.relations == [CommitRelation(1, 2, CommitRelationStatus.UNKNOWN)]
+    assert report.relations == [
+        CommitRelation(1, 2, CommitRelationStatus.UNKNOWN, reason="[1] 尚无提交或无法读取 HEAD")
+    ]
 
 
 def test_remote_history_failure_is_unknown() -> None:
     with mock.patch("plum_tools._compare.history._remote_output", side_effect=OSError("无法连接")) as remote:
-        assert _history("host:/repo", "a") == set()
+        with pytest.raises(OSError, match="无法连接"):
+            _history("host:/repo", "a")
     remote.assert_called_once_with("host", "/repo", {"history": "a"})
 
 
@@ -72,8 +77,8 @@ def test_remote_history_failure_is_unknown() -> None:
     [
         (CommitRelationStatus.EQUAL, 0, 0, "[1] 与 [3] 提交相同"),
         (CommitRelationStatus.AHEAD, 2, 0, "[1] 领先 [3] 2 个提交"),
-        (CommitRelationStatus.BEHIND, 0, 3, "[3] 领先 [1] 3 个提交"),
-        (CommitRelationStatus.DIVERGED, 2, 3, "[1] 与 [3] 已分叉"),
+        (CommitRelationStatus.BEHIND, 0, 3, "[1] 落后 [3] 3 个提交"),
+        (CommitRelationStatus.DIVERGED, 2, 3, "[1] 与 [3] 已分叉，各自独有 2 / 3 个提交"),
         (CommitRelationStatus.UNRELATED, 2, 3, "[1] 与 [3] 无共同历史"),
         (CommitRelationStatus.UNKNOWN, None, None, "[1] 与 [3] 关系未知"),
     ],

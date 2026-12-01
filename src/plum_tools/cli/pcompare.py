@@ -45,7 +45,7 @@ def main() -> None:
         f"  pcompare ./old ./new --show {ShowMode.ALL} --display-depth 2\n"
         "  pcompare ./old ./new --quick\n"
         "  pcompare ./old ./new -L 3 --no-default-excludes\n\n"
-        "Git 仓库根目录另显示当前提交关系。\n"
+        "比较多个 Git 仓库根目录时，显示 HEAD 提交时间、最新标记及各输入之间的提交关系。\n"
         "待比较路径放在 --exclude-name、--exclude-path 和 --sort 等列表型选项之前。\n"
         "目录递归比较，文件按内容比较，符号链接仅比较链接目标。\n"
         "远端路径使用 [user@]host:path，支持 SSH 别名；远端需要 Python 3.9+。\n"

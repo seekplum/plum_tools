@@ -1,5 +1,7 @@
 """根据固定 HEAD 的完整可达历史判定提交关系。"""
 
+from collections.abc import Sequence
+
 from plum_tools.utils.enums import DocStrEnum
 
 
@@ -20,10 +22,32 @@ class CommitRelationStatus(DocStrEnum):
             CommitRelationStatus.EQUAL: "green",
             CommitRelationStatus.AHEAD: "cyan",
             CommitRelationStatus.BEHIND: "yellow",
-            CommitRelationStatus.DIVERGED: "bold red",
+            CommitRelationStatus.DIVERGED: "red",
             CommitRelationStatus.UNRELATED: "magenta",
             CommitRelationStatus.UNKNOWN: "dim white",
         }[self]
+
+    def label(self, target: str, local_only: int | None, other_only: int | None, reason: str = "") -> str:
+        """按目标名称、双方独有提交数和可选原因生成关系说明。"""
+        if self == CommitRelationStatus.AHEAD:
+            return f"{self.desc}{target} {local_only} 个提交"
+        if self == CommitRelationStatus.BEHIND:
+            return f"{self.desc}{target} {other_only} 个提交"
+        detail = f"（{reason}）" if reason else ""
+        if self == CommitRelationStatus.DIVERGED:
+            detail = f"，各自独有 {local_only} / {other_only} 个提交"
+        return f"与{target} {self.desc}{detail}"
+
+
+def latest_commit_indices(times: Sequence[int | None]) -> set[int]:
+    """返回组中提交者时间最大的全部下标，跳过缺失时间。"""
+    latest = max((value for value in times if value is not None), default=None)
+    return {index for index, value in enumerate(times) if value == latest} if latest is not None else set()
+
+
+def latest_commit_label(tied: bool) -> str:
+    """根据是否并列返回最新提交时间标记。"""
+    return "提交时间并列最新" if tied else "提交时间最新"
 
 
 def compare_commits(

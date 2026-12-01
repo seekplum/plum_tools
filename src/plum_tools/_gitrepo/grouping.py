@@ -7,6 +7,7 @@ from urllib.parse import urlsplit
 
 from plum_tools._gitrepo.models import DirectoryScanError, Repository, _ScanReport
 from plum_tools._gitrepo.sorting import sorted_repository_groups
+from plum_tools.utils.git_history import latest_commit_indices
 from plum_tools.utils.sorting import SortField
 
 
@@ -91,13 +92,16 @@ def _group_repositories(remote_groups: list[list[Repository]], group_by: str) ->
     return grouped
 
 
-def _latest_paths(duplicate_repos: list[list[Repository]]) -> set[str]:
+def _latest_paths(duplicate_repos: list[list[Repository]]) -> tuple[set[str], set[str]]:
     latest_paths: set[str] = set()
+    tied_paths: set[str] = set()
     for group in duplicate_repos:
-        latest = max((repo.commit_time for repo in group if repo.commit_time is not None), default=None)
-        if latest is not None:
-            latest_paths.update(repo.path for repo in group if repo.commit_time == latest)
-    return latest_paths
+        indices = latest_commit_indices([repo.commit_time for repo in group])
+        paths = {group[index].path for index in indices}
+        latest_paths.update(paths)
+        if len(paths) > 1:
+            tied_paths.update(paths)
+    return latest_paths, tied_paths
 
 
 def _merge_name_groups(grouped: dict[str, dict[str, list[Repository]]]) -> dict[str, list[Repository]]:
@@ -158,14 +162,7 @@ def _build_scan_report(
             "failed_repository_count": sum(bool(repo.errors) for repo in repos),
             "directory_error_count": len(errors),
         },
-        _latest_paths(duplicate_repos),
-        {
-            repo.path
-            for group in duplicate_repos
-            if len(latest := _latest_paths([group])) > 1
-            for repo in group
-            if repo.path in latest
-        },
+        *_latest_paths(duplicate_repos),
     )
 
 

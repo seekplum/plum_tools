@@ -23,7 +23,7 @@ _SUBMODULE_RECORD = re.compile(r"[12u] .. (?:S|N\.\.\. (?:[0-7]{6} ){0,2}160000 
 
 # 一次读取所有本地分支的跟踪状态，供共用 Git 数据的目录复用。
 _BRANCH_FORMAT = (
-    "%(refname:short)%00%(upstream)%00%(upstream:short)%00%(upstream:track,nobracket)%00%(upstream:remotename)"
+    "%(refname:lstrip=2)%00%(upstream)%00%(upstream:short)%00%(upstream:track,nobracket)%00%(upstream:remotename)"
     "%00%(committerdate:unix)"
 )
 
@@ -257,25 +257,29 @@ def _read_worktree(
 
 
 def _read_branches(repo: Repository, output: str, ignored_statuses: tuple[str, ...] = ()) -> None:
+    repo.local_branches = []
     repo.counts.update(ahead=0, behind=0)
     if not output and not repo.branch.startswith("HEAD@"):
         repo.issues.append("尚无提交")
         repo.statuses.append("unborn")
     for line in output.splitlines():
         name, upstream, upstream_name, tracking, remote, timestamp = line.split("\0")
+        repo.local_branches.append(name)
         if name == repo.branch and timestamp:
             repo.commit_time = int(timestamp)
         if not upstream:
-            repo.issues.append(f"{name}：无 upstream")
+            repo.add_branch_issue(name, "：无 upstream")
             repo.statuses.append("no-upstream")
             continue
         if tracking == "gone":
-            repo.issues.append(f"{name}：upstream 已失效（{upstream_name}）")
+            repo.add_branch_issue(name, f"：upstream 已失效（{upstream_name}）")
             repo.statuses.append("gone")
             continue
         if remote == ".":
-            repo.issues.append(f"{name}：跟踪本地分支（{upstream_name}）")
+            repo.add_branch_issue(name, f"：跟踪本地分支（{upstream_name}）")
             repo.statuses.append("local-upstream")
+        elif not tracking:
+            repo.synced_upstreams[name] = upstream_name
         differences = [
             (kind, n) for kind, n in re.findall(r"(ahead|behind) (\d+)", tracking) if kind not in ignored_statuses
         ]
@@ -284,13 +288,14 @@ def _read_branches(repo: Repository, output: str, ignored_statuses: tuple[str, .
         if differences:
             labels = {"ahead": "领先", "behind": "落后"}
             summary = "，".join(f"{labels[kind]} {count}" for kind, count in differences)
-            repo.issues.append(f"{name} → {upstream_name}：{summary}")
+            repo.add_branch_issue(name, f" → {upstream_name}：{summary}")
             repo.statuses.extend(kind for kind, _ in differences)
 
 
 def _read_bare_status(repo: Repository, stash: bool = True, ignored_statuses: tuple[str, ...] = ()) -> None:
     repo.counts.update(staged=0, unstaged=0, untracked=0, conflict=0)
-    repo.branch = _git(repo.path, "symbolic-ref", "--quiet", "--short", "HEAD", allowed_codes=(0, 1)).strip()
+    head_ref = _git(repo.path, "symbolic-ref", "--quiet", "HEAD", allowed_codes=(0, 1)).strip()
+    repo.branch = head_ref.removeprefix("refs/heads/")
     if not repo.branch:
         _set_detached_head(repo, _git(repo.path, "rev-parse", "--short", "HEAD").strip(), ignored_statuses)
     # 裸仓库没有工作区，直接读取 stash 引用的 reflog。

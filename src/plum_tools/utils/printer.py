@@ -12,6 +12,7 @@
 
 import re
 from collections.abc import Sequence
+from enum import StrEnum
 from pathlib import Path
 from typing import Any
 
@@ -19,6 +20,17 @@ from rich.columns import Columns
 from rich.console import Console
 from rich.table import Table
 from rich.text import Text
+
+
+class ReportStyle(StrEnum):
+    """统一仓库扫描与文件比较报告的终端配色。"""
+
+    TITLE = "bold cyan"
+    PATH = "bold"
+    COMMIT = "cyan"
+    CLEAN = "green"
+    ISSUE = "yellow"
+    ERROR = "red"
 
 
 def display_path(path: str | Path) -> str:

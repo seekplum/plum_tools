@@ -3,6 +3,7 @@
 import json
 from collections.abc import Sequence
 from dataclasses import asdict
+from datetime import datetime, timezone
 from pathlib import Path
 
 from rich.console import Console
@@ -13,13 +14,14 @@ from plum_tools._compare.comparison import _split_remote
 from plum_tools._compare.history import GitComparison
 from plum_tools._compare.models import CompareResult, Comparison, ShowMode
 from plum_tools._compare.remote import EntryKind
-from plum_tools.utils.printer import compact_table, display_path, display_paths
+from plum_tools.utils.git_history import latest_commit_label
+from plum_tools.utils.printer import ReportStyle, compact_table, display_path, display_paths
 
 
 def _report_table(rows: Sequence[Comparison], path_count: int, identical: bool, *, compact: bool = False) -> Table:
-    style = "green" if identical else "red"
+    style = ReportStyle.CLEAN if identical else ReportStyle.ISSUE
     title = f"{CompareResult.IDENTICAL if identical else CompareResult.DIFFERENT}的目录 / 文件"
-    table = Table(title=f"{title}（{len(rows)}）", header_style="bold", border_style=style)
+    table = Table(title=Text(f"{title}（{len(rows)}）", style=ReportStyle.TITLE), header_style="bold")
     if compact:
         compact_table(table)
     table.add_column("相对路径", overflow="fold")
@@ -31,24 +33,34 @@ def _report_table(rows: Sequence[Comparison], path_count: int, identical: bool, 
         row_groups: dict[int, int] = {}
         for entry, identity in zip(item.entries, item.groups, strict=True):
             if entry is None:
-                labels.append(Text(CompareResult.MISSING, style="yellow"))
+                labels.append(Text(CompareResult.MISSING, style=ReportStyle.ISSUE))
                 continue
             group = row_groups.setdefault(identity, len(row_groups) + 1)
             label = f"{entry.kind}/组{group}" if compact else f"{entry.kind} · 组{group}"
             if entry.kind == EntryKind.LINK:
                 label += f" → {display_path(entry.target)}"
             labels.append(Text(label))
-        table.add_row(Text(str(item.path)), *labels, item.result)
+        table.add_row(Text(str(item.path), style=ReportStyle.PATH), *labels, item.result)
     return table
 
 
 def _print_inputs(paths: Sequence[str | Path], console: Console, git: GitComparison | None) -> None:
     for index, path in enumerate(paths, start=1):
         label = str(path) if _split_remote(path) is not None else display_path(Path(path).expanduser().absolute())
+        line = Text.assemble(f"[{index}] ", (label, ReportStyle.PATH))
         head = git.heads[index - 1] if git else None
         if head:
-            label += f" · {head.branch or 'HEAD'} · {head.commit[:12] or '无可用提交'}"
-        console.print(Text(f"[{index}] {label}"))
+            line.append(f" · {head.branch or 'HEAD'}")
+            line.append(f" · {head.commit[:12] or '无可用提交'}", style=ReportStyle.COMMIT)
+            if head.commit_time is not None:
+                try:
+                    timestamp = datetime.fromtimestamp(head.commit_time, timezone.utc).isoformat(sep=" ")
+                except (OverflowError, OSError, ValueError):
+                    timestamp = str(head.commit_time)
+                line.append(f" · {timestamp}")
+            if head.latest_commit_time:
+                line.append(f" · {latest_commit_label(head.tied_latest_commit_time)}", style=ReportStyle.COMMIT)
+        console.print(line)
     if git:
         for relation in git.relations:
             console.print(Text(relation.label(), style=relation.status.style))

@@ -124,7 +124,7 @@ def test_cli_compares_real_clone_histories(
     compared = json.loads(capsys.readouterr().out)
     assert exit_info.value.code == 1
     assert compared["git"]["relations"] == [
-        {"left": 1, "right": 2, "status": status, "left_only": counts[0], "right_only": counts[1]}
+        {"left": 1, "right": 2, "status": status, "left_only": counts[0], "right_only": counts[1], "reason": ""}
     ]
 
 

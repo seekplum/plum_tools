@@ -130,8 +130,8 @@ def test_scan_stash_queries_and_status(
     if not bare:
         status += "? changed.txt\0"
     branch_refs = "main\0refs/remotes/origin/main\0origin/main\0\0origin\0\n"
-    responses = ["main\n"] if bare else [status]
-    expected_calls = [mock.call("/project", "symbolic-ref", "--quiet", "--short", "HEAD", allowed_codes=(0, 1))]
+    responses = ["refs/heads/main\n"] if bare else [status]
+    expected_calls = [mock.call("/project", "symbolic-ref", "--quiet", "HEAD", allowed_codes=(0, 1))]
     if bare and stash:
         responses.append("abcdef123\n" if stash_count else "")
         expected_calls.append(
@@ -196,6 +196,7 @@ def test_scan_json_filtering_preserves_all_scan_totals(
             remote_name="upstream",
             remote_url="github.com/team/project",
             branch="main",
+            local_branches=["feature/login", "main"],
             issues=["已储藏 2"],
             statuses=["stash"],
             commit="a" * 40,
@@ -290,6 +291,7 @@ def test_scan_json_filtering_preserves_all_scan_totals(
         "remote_name": "upstream",
         "remote_url": "github.com/team/project",
         "branch": "main",
+        "local_branches": ["feature/login", "main"],
         "bare": False,
         "worktree": False,
         "submodule": False,

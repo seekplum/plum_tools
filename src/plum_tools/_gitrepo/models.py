@@ -18,16 +18,8 @@ class RepositoryRelation:
 
     def label(self) -> str:
         """返回包含目标目录和提交数量的中文关系说明。"""
-        target = repr(display_path(self.path))
-        status = self.status
-        if status == CommitRelationStatus.AHEAD:
-            return f"{status.desc}目录 {target} {self.local_only} 个提交"
-        if status == CommitRelationStatus.BEHIND:
-            return f"{status.desc}目录 {target} {self.other_only} 个提交"
-        if status == CommitRelationStatus.DIVERGED:
-            return f"与目录 {target} {status.desc}，各自独有 {self.local_only} / {self.other_only} 个提交"
-        reason = f"（{display_path_text(self.reason)}）" if self.reason else ""
-        return f"与目录 {target} {status.desc}{reason}"
+        target = f"目录 {display_path(self.path)!r}"
+        return self.status.label(target, self.local_only, self.other_only, display_path_text(self.reason))
 
 
 @dataclass
@@ -53,6 +45,14 @@ class Repository:  # pylint: disable=too-many-instance-attributes
     commit: str = ""
     commit_relations: list[RepositoryRelation] = field(default_factory=list)
     submodule: bool = False
+    local_branches: list[str] | None = None
+    branch_notes: dict[str, list[str]] = field(default_factory=dict)
+    synced_upstreams: dict[str, str] = field(default_factory=dict)
+
+    def add_branch_issue(self, name: str, note: str) -> None:
+        """保存分支名和跟踪说明，同时将完整消息加入仓库问题列表。"""
+        self.branch_notes.setdefault(name, []).append(note)
+        self.issues.append(name + note)
 
     @property
     def remote_urls(self) -> set[str]:

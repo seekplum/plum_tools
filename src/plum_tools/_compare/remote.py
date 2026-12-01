@@ -57,6 +57,7 @@ class GitHead:
 
     branch: str
     commit: str
+    commit_time: int | None = None
 
 
 def _git_output(path: Path, *args: str) -> str | None:
@@ -91,16 +92,23 @@ def read_git_head(path: Path) -> GitHead | None:
         return None
     branch = _git_output(path, "symbolic-ref", "--quiet", "--short", "HEAD")
     commit = _git_output(path, "rev-parse", "--verify", "HEAD^{commit}")
-    return GitHead(branch or "", commit or "")
+    timestamp = _git_output(path, "show", "-s", "--format=%ct", commit, "--") if commit else None
+    return GitHead(branch or "", commit or "", int(timestamp) if timestamp and timestamp.isdecimal() else None)
 
 
 def commit_history(path: Path, commit: str) -> str:
-    """按固定提交读取祖先列表，历史不完整或读取失败时返回空串。"""
+    """按固定提交读取祖先列表，历史不可用时抛出带原因的 OSError。"""
     if not re.fullmatch(r"(?:[0-9a-f]{40}|[0-9a-f]{64})", commit):
-        return ""
-    if _git_output(path, "rev-parse", "--is-shallow-repository") != "false":
-        return ""
-    return _git_output(path, "rev-list", commit, "--") or ""
+        raise OSError("HEAD 提交 ID 无效")
+    shallow = _git_output(path, "rev-parse", "--is-shallow-repository")
+    if shallow == "true":
+        raise OSError("浅克隆历史不完整")
+    if shallow != "false":
+        raise OSError("无法读取仓库浅克隆状态")
+    history = _git_output(path, "rev-list", commit, "--")
+    if history is None:
+        raise OSError("无法读取提交历史")
+    return history
 
 
 @dataclass(frozen=True)

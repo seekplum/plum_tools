@@ -10,13 +10,13 @@ from threading import Lock
 
 from rich.console import Console
 from rich.progress import BarColumn, Progress, TextColumn, TimeElapsedColumn
-from rich.style import Style
 from rich.table import Table
 from rich.text import Text
 
 from plum_tools._gitrepo.grouping import _build_scan_report, _remote_host, _repository_statuses
 from plum_tools._gitrepo.models import DirectoryScanError, Repository, _ScanReport
-from plum_tools.utils.printer import compact_table, display_path, display_path_text, display_paths
+from plum_tools.utils.git_history import latest_commit_label
+from plum_tools.utils.printer import ReportStyle, compact_table, display_path, display_path_text, display_paths
 from plum_tools.utils.sorting import SortField
 
 
@@ -115,7 +115,7 @@ def print_directory_errors(console: Console, errors: list[DirectoryScanError], *
         caption=Text(f"{len(grouped)} 种原因 · {len(errors)} 个目录"),
         expand=True,
     )
-    table.add_column("出错原因", ratio=1, overflow="fold", style="red")
+    table.add_column("出错原因", ratio=1, overflow="fold", style=ReportStyle.ERROR)
     table.add_column("目录", ratio=3, overflow="fold")
     if compact:
         compact_table(table)
@@ -134,16 +134,35 @@ def _group_label(
 ) -> Text:
     if group_by == "remote":
         key = key.removeprefix(f"{_remote_host(key)}/") if any(repo.remote_urls for repo in repos) else Path(key).name
-    label = Text(display_path(key), style="bold cyan")
+    label = Text(display_path(key), style=ReportStyle.TITLE)
     if any(repo.path in duplicates for repo in repos):
         duplicate_label = "同名多目录" if group_by == "name" else "重复克隆"
-        label.append((" · " if compact else "\n") + duplicate_label, style="yellow")
+        label.append((" · " if compact else "\n") + duplicate_label, style=ReportStyle.ISSUE)
     if group_by == "name" and len({repo.remote_url for repo in repos if repo.remote_url}) > 1:
-        label.append(" · 同名仓库（远程不同）" if compact else "\n同名仓库（远程不同）", style="yellow")
+        label.append(" · 同名仓库（远程不同）" if compact else "\n同名仓库（远程不同）", style=ReportStyle.ISSUE)
     return label
 
 
-def _repository_cells(  # noqa: C901
+def _branch_list(repo: Repository, compact: bool, current_summary: str = "") -> Text:
+    branches = repo.local_branches
+    if branches is None:
+        return Text(f"{repo.branch}（列表未知）" if repo.branch else "未知")
+    labels: list[Text] = []
+    if repo.branch and repo.branch not in branches:
+        labels.append(Text(f"{repo.branch}（尚无提交）" if "unborn" in repo.statuses else repo.branch))
+    for name in sorted(branches, key=lambda name: name != repo.branch):
+        label = Text(f"* {name}" if name == repo.branch else name)
+        if name in repo.synced_upstreams:
+            label.append(f"：与 {repo.synced_upstreams[name]} 一致", style=ReportStyle.CLEAN)
+        for note in repo.branch_notes.get(name, ()):
+            label.append(note, style=ReportStyle.ISSUE)
+        if name == repo.branch and current_summary:
+            label.append(f"，{current_summary}", style=ReportStyle.CLEAN)
+        labels.append(label)
+    return Text("、" if compact else "\n").join(labels) if labels else Text("无")
+
+
+def _repository_cells(  # noqa: C901  # pylint: disable=too-many-locals,too-many-branches
     repo: Repository, group_by: str, *, compact: bool = False, detail: bool = False, clean_label: str = ""
 ) -> tuple[Text, Text, Text, Text]:
     kind = "（裸仓库）" if repo.bare else "（worktree）" if repo.worktree else ""
@@ -155,7 +174,9 @@ def _repository_cells(  # noqa: C901
     elif group_by == "name" and repo.remote_url:
         separator = " · " if compact else "\n"
         remote = f"{remote}{separator}{display_path(repo.remote_url)}"
-    status = Text(display_path_text((" · " if compact else "\n").join(repo.issues)), style="yellow")
+    branch_issues = {name + note for name, notes in repo.branch_notes.items() for note in notes}
+    issues = (issue for issue in repo.issues if issue not in branch_issues)
+    status = Text(display_path_text((" · " if compact else "\n").join(issues)), style=ReportStyle.ISSUE)
     if detail:
         details = []
         for change in repo.changes:
@@ -173,13 +194,23 @@ def _repository_cells(  # noqa: C901
     for error in repo.errors:
         if status:
             status.append("\n")
-        status.append(f"检查失败：{display_path_text(error)}", style="red")
-    if not repo.issues and not repo.errors:
+        status.append(f"检查失败：{display_path_text(error)}", style=ReportStyle.ERROR)
+    # 缺少上游仍是仓库问题，仅在当前分支的其余检查结论中略过。
+    current_summary = ""
+    if clean_label and repo.branch in (repo.local_branches or ()) and not repo.errors:
+        if not repo.issues or set(repo.statuses) == {"no-upstream"}:
+            current_summary = clean_label
+    if not repo.issues and not repo.errors and not current_summary:
         clean = "工作区干净，与跟踪引用一致" if not repo.bare else "与跟踪引用一致"
         if compact:
             clean = "干净 / 跟踪一致" if not repo.bare else "跟踪一致"
-        status.append(clean_label or clean, style="green")
-    return Text.assemble((display_path(repo.path), "bold"), kind), Text(repo.branch or "—"), Text(remote), status
+        status.append(clean_label or clean, style=ReportStyle.CLEAN)
+    return (
+        Text.assemble((display_path(repo.path), ReportStyle.PATH), kind),
+        _branch_list(repo, compact, current_summary),
+        Text(remote),
+        status,
+    )
 
 
 def _print_host_table(  # pylint: disable=too-many-arguments,too-many-locals
@@ -197,7 +228,7 @@ def _print_host_table(  # pylint: disable=too-many-arguments,too-many-locals
 ) -> None:
     repos = [repo for group in groups.values() for repo in group]
     table = Table(
-        title=Text(host or "Git 仓库（按目录名分组）", style="bold cyan"),
+        title=Text(host or "Git 仓库（按目录名分组）", style=ReportStyle.TITLE),
         caption=Text(
             f"{len(groups)} 个仓库组 · {len(repos)} 个目录 · "
             f"{len({repo.common_dir for repo in repos if repo.common_dir})} 个独立仓库"
@@ -209,30 +240,29 @@ def _print_host_table(  # pylint: disable=too-many-arguments,too-many-locals
     table.add_column("仓库", ratio=2, overflow="fold")
     table.add_column("目录", ratio=3, overflow="fold")
     if detail:
-        table.add_column("当前分支", min_width=8, max_width=20, overflow="fold")
         table.add_column("远程", ratio=2, overflow="fold")
     table.add_column("本地 / 跟踪状态", ratio=3, overflow="fold")
     for key, group in groups.items():
         for index, repo in enumerate(group):
-            cells: tuple[Text, ...] = _repository_cells(
+            directory, local_status, remote, status = _repository_cells(
                 repo, group_by, compact=compact, detail=detail, clean_label=clean_label
             )
             if repo.path in duplicates:
-                cells[0].append(f" · HEAD {repo.commit[:7] or '未知'}", style="cyan")
+                directory.append(f" · HEAD {repo.commit[:7] or '未知'}", style=ReportStyle.COMMIT)
             if latest_paths and repo.path in latest_paths:
-                label = "提交时间并列最新" if tied_latest_paths and repo.path in tied_latest_paths else "提交时间最新"
-                cells[0].append(f" · {label}", style="cyan")
+                label = latest_commit_label(repo.path in (tied_latest_paths or ()))
+                directory.append(f" · {label}", style=ReportStyle.COMMIT)
             if detail:
                 for relation in repo.commit_relations:
-                    cells[0].append(
-                        f"\n{relation.label()}", style=Style.parse(relation.status.style) + Style(bold=False)
-                    )
-            if not detail:
-                cells = (cells[0], cells[-1])
+                    directory.append(f"\n{relation.label()}", style=relation.status.style)
+            if status:
+                local_status.append(" · " if compact else "\n").append(status)
             # 组内留空仓库列形成纵向合并，紧凑模式取消组间横线以节省行数。
             table.add_row(
                 _group_label(key, group, group_by, duplicates, compact=compact) if index == 0 else Text(""),
-                *cells,
+                directory,
+                *((remote,) if detail else ()),
+                local_status,
                 end_section=not compact and index == len(group) - 1,
             )
     console.print(table)
@@ -241,7 +271,7 @@ def _print_host_table(  # pylint: disable=too-many-arguments,too-many-locals
 def _scan_json_repositories(report: _ScanReport) -> list[dict]:
     return [
         {
-            **display_paths(asdict(repo)),
+            **display_paths({k: v for k, v in asdict(repo).items() if k not in ("branch_notes", "synced_upstreams")}),
             "statuses": sorted(_repository_statuses(repo, report.duplicates)),
             "host": host or _remote_host(min(repo.remote_urls, default="")),
             "group_key": display_path(key),
