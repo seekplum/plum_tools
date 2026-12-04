@@ -133,7 +133,7 @@ def test_scan_stash_queries_and_status(
     responses = ["refs/heads/main\n"] if bare else [status]
     expected_calls = [mock.call("/project", "symbolic-ref", "--quiet", "HEAD", allowed_codes=(0, 1))]
     if bare and stash:
-        responses.append("abcdef123\n" if stash_count else "")
+        responses.append("refs/stash\n" if stash_count else "")
         expected_calls.append(
             mock.call("/project", "rev-parse", "--verify", "--quiet", "refs/stash", allowed_codes=(0, 1))
         )
@@ -153,17 +153,21 @@ def test_scan_stash_queries_and_status(
                 "--ignore-submodules=none",
             )
         ]
+    # detail 或 JSON 模式下仅当 status 报告了 stash 数量才追加 stash list。
+    if stash and stash_count and json_output:
+        responses.append("stash@{0}: WIP on main: abcdef1\nstash@{1}: WIP on main: abcdef1\n")
+        expected_calls.append(mock.call("/project", "stash", "list"))
     with (
         mock.patch("plum_tools._gitrepo.scanner.iter_repositories", return_value=iter(["/project"])) as discover,
         mock.patch("plum_tools._gitrepo.repository._identify_repository", return_value=repo) as identify,
-        mock.patch("plum_tools._gitrepo.repository._read_shared_refs", return_value=(branch_refs, [], [])) as refs,
+        mock.patch("plum_tools._gitrepo.repository._read_shared_refs", return_value=(branch_refs, [])) as refs,
         mock.patch("plum_tools._gitrepo.repository._git", side_effect=responses) as git,
     ):
         scan_projects(["/projects"], stash=stash, json_output=json_output)
     assert discover.call_count == 1
     assert discover.call_args.args[:3] == (["/projects"], [], ())
     identify.assert_called_once_with("/project")
-    refs.assert_called_once_with(repo, False, stash_details=stash and json_output)
+    refs.assert_called_once_with(repo, False)
     git.assert_has_calls(expected_calls)
     assert git.call_count == len(expected_calls)
     assert repo.branch == "main"
@@ -540,24 +544,28 @@ def test_identify_repository_handles_value_error() -> None:
 def test_identify_repository_sets_bare_and_worktree_flags() -> None:
     responses = [
         "true\n/repo/.git\n/repo/.git\n",
-        "origin\n",
-        "git@github.com:team/project.git\n",
-        "git@github.com:team/project.git\n",
+        "remote.origin.url\ngit@github.com:team/project.git\0remote.origin.pushurl\ngit@github.com:team/project.git\0",
     ]
-    with mock.patch("plum_tools._gitrepo.repository._git", side_effect=responses):
+    with mock.patch("plum_tools._gitrepo.repository._git", side_effect=responses) as git:
         repo = _identify_repository("/repo")
     assert repo.bare is True
     assert repo.worktree is False
     assert repo.common_dir == str(Path("/repo/.git").resolve())
     assert repo.remote_url == "github.com/team/project"
+    assert repo.remotes == {"origin": ["github.com/team/project"]}
+    assert git.call_args_list[1].args[1:] == (
+        "config",
+        "--null",
+        "--get-regexp",
+        r"^remote\..*\.(url|pushurl)$",
+    )
+    assert git.call_args_list[1].kwargs == {"allowed_codes": (0, 1)}
 
 
 def test_identify_repository_marks_worktree() -> None:
     responses = [
         "false\n/repo/.git\n/repo/.git/worktrees/wt\n",
-        "origin\n",
-        "git@github.com:team/project.git\n",
-        "git@github.com:team/project.git\n",
+        "remote.origin.url\ngit@github.com:team/project.git\0",
         "",
     ]
     with mock.patch("plum_tools._gitrepo.repository._git", side_effect=responses):
@@ -570,13 +578,40 @@ def test_identify_repository_appends_no_remote_issue() -> None:
     with mock.patch("plum_tools._gitrepo.repository._git", side_effect=responses):
         repo = _identify_repository("/repo")
     assert "未配置远程仓库" in repo.issues
+    assert "no-remote" in repo.statuses
 
 
 def test_identify_repository_raises_on_empty_remote_url() -> None:
-    responses = ["false\n/repo/.git\n/repo/.git\n", "origin\n", "", ""]
+    responses = ["false\n/repo/.git\n/repo/.git\n", "remote.origin.url\n\0"]
     with mock.patch("plum_tools._gitrepo.repository._git", side_effect=responses):
         repo = _identify_repository("/repo")
-    assert any("未配置地址" in error for error in repo.errors)
+    assert any("无法解析远程 origin 的地址" in error for error in repo.errors)
+    assert "未配置远程仓库" not in repo.issues
+    assert not repo.remotes
+    assert not repo.remote_url
+
+
+def test_identify_repository_skips_remote_without_valid_url() -> None:
+    # 地址全部无效的远程不应进入 remotes，也不能因空列表取首地址而崩溃。
+    responses = ["false\n/repo/.git\n/repo/.git\n", "remote.origin.url\n://missing-host\0"]
+    with mock.patch("plum_tools._gitrepo.repository._git", side_effect=responses):
+        repo = _identify_repository("/repo")
+    assert any("无法解析远程 origin 的地址" in error for error in repo.errors)
+    assert repo.remotes == {}
+    assert repo.remote_url == ""
+
+
+def test_identify_repository_prefers_upstream_over_origin() -> None:
+    responses = [
+        "false\n/repo/.git\n/repo/.git\n",
+        "remote.origin.url\nhttps://github.com/team/project.git\0"
+        "remote.upstream.url\nhttps://gitlab.com/team/project.git\0",
+    ]
+    with mock.patch("plum_tools._gitrepo.repository._git", side_effect=responses):
+        repo = _identify_repository("/repo")
+    assert repo.remote_name == "upstream"
+    assert repo.remote_url == "gitlab.com/team/project"
+    assert list(repo.remotes) == ["upstream", "origin"]
 
 
 def test_read_worktree_parses_status_entries() -> None:
@@ -696,10 +731,9 @@ def test_read_bare_status_detects_stash() -> None:
 def test_read_shared_refs_skips_fetch_when_disabled() -> None:
     repo = Repository("/repo")
     with mock.patch("plum_tools._gitrepo.repository._git", return_value="") as git_call:
-        refs, stashes, errors = _read_shared_refs(repo, fetch=False)
-    assert stashes == []
-    assert refs == ""
+        refs, errors = _read_shared_refs(repo, fetch=False)
     assert errors == []
+    assert refs == ""
     assert git_call.call_count == 1
 
 
@@ -709,8 +743,7 @@ def test_read_shared_refs_appends_fetch_error() -> None:
         "plum_tools._gitrepo.repository._git",
         side_effect=[GitScanError("fetch 失败"), ""],
     ):
-        refs, stashes, errors = _read_shared_refs(repo, fetch=True)
-    assert stashes == []
+        refs, errors = _read_shared_refs(repo, fetch=True)
     assert refs == ""
     assert len(errors) == 1
     assert "远程更新失败" in errors[0]
@@ -719,8 +752,7 @@ def test_read_shared_refs_appends_fetch_error() -> None:
 def test_read_shared_refs_appends_for_each_ref_error() -> None:
     repo = Repository("/repo")
     with mock.patch("plum_tools._gitrepo.repository._git", side_effect=GitScanError("for-each-ref 失败")):
-        refs, stashes, errors = _read_shared_refs(repo, fetch=False)
-    assert stashes == []
+        refs, errors = _read_shared_refs(repo, fetch=False)
     assert refs is None
     assert errors == ["for-each-ref 失败"]
 
@@ -736,17 +768,37 @@ def test_scan_repository_reuses_shared_future() -> None:
                 Repository("/worktree", common_dir="/repo/.git", worktree=True),
             ],
         ),
-        mock.patch(
-            "plum_tools._gitrepo.repository._read_shared_refs", return_value=("", ["stash@{0}: 保留详情"], [])
-        ) as refs,
+        mock.patch("plum_tools._gitrepo.repository._read_shared_refs", return_value=("", [])) as refs,
         mock.patch("plum_tools._gitrepo.repository._read_worktree"),
+        mock.patch("plum_tools._gitrepo.repository._git", return_value="stash@{0}: 保留详情\n") as git,
     ):
         repo1 = _scan_repository("/repo", fetch=False, shared=shared, lock=lock, detail=True)
         repo2 = _scan_repository("/worktree", fetch=False, shared=shared, lock=lock, detail=True)
-    refs.assert_called_once_with(repo1, False, stash_details=True)
+    refs.assert_called_once_with(repo1, False)
     assert repo1.errors == repo2.errors == []
-    assert repo1.stashes == repo2.stashes == ["stash@{0}: 保留详情"]
-    assert repo1.stashes is not repo2.stashes
+    # 未报告 stash 数量时不查询 stash 详情。
+    assert git.call_count == 0
+    assert repo1.stashes == repo2.stashes == []
+
+
+def test_scan_repository_reads_stash_details_only_when_present() -> None:
+    shared: dict = {}
+    lock = mock.MagicMock()
+    repo = Repository("/repo", common_dir="/repo/.git", branch="main")
+    with (
+        mock.patch("plum_tools._gitrepo.repository._identify_repository", return_value=repo),
+        mock.patch("plum_tools._gitrepo.repository._read_shared_refs", return_value=("", [])),
+        mock.patch("plum_tools._gitrepo.repository._read_worktree") as worktree,
+        mock.patch("plum_tools._gitrepo.repository._git", side_effect=GitScanError("git stash 失败")) as git,
+    ):
+        _scan_repository("/repo", fetch=False, shared=shared, lock=lock, stash=False, detail=True)
+        assert git.call_count == 0
+        worktree.side_effect = lambda target, *args, **kwargs: target.counts.update(stash=1)
+        result = _scan_repository("/repo", fetch=False, shared=shared, lock=lock, stash=True, detail=True)
+    # stash list 失败记为错误，不阻断后续流程。
+    assert result.errors == ["git stash 失败"]
+    assert git.call_count == 1
+    assert git.call_args_list[0].args[1:] == ("stash", "list")
 
 
 def test_scan_repository_returns_repo_without_common_dir() -> None:
@@ -766,7 +818,7 @@ def test_scan_repository_appends_read_errors() -> None:
             "plum_tools._gitrepo.repository._identify_repository",
             return_value=Repository("/repo", common_dir="/repo/.git"),
         ),
-        mock.patch("plum_tools._gitrepo.repository._read_shared_refs", return_value=(None, [], ["ref error"])),
+        mock.patch("plum_tools._gitrepo.repository._read_shared_refs", return_value=(None, ["ref error"])),
         mock.patch("plum_tools._gitrepo.repository._read_worktree", side_effect=GitScanError("status 失败")),
     ):
         repo = _scan_repository("/repo", fetch=False, shared=shared, lock=lock)
@@ -847,7 +899,7 @@ def test_collect_repositories_processes_all_paths(tmp_path: Path) -> None:
     with (
         mock.patch("plum_tools._gitrepo.scanner.iter_repositories", return_value=iter(["/one/repo", "/two/repo"])),
         mock.patch("plum_tools._gitrepo.repository._identify_repository", side_effect=repos),
-        mock.patch("plum_tools._gitrepo.repository._read_shared_refs", return_value=("", [], [])),
+        mock.patch("plum_tools._gitrepo.repository._read_shared_refs", return_value=("", [])),
         mock.patch("plum_tools._gitrepo.repository._read_worktree"),
     ):
         result = _collect_repositories(["/projects"], [], fetch=False)
@@ -871,7 +923,7 @@ def test_collect_repositories_with_progress(tmp_path: Path) -> None:
     with (
         mock.patch("plum_tools._gitrepo.scanner.iter_repositories", side_effect=fake_iter),
         mock.patch("plum_tools._gitrepo.repository._identify_repository", return_value=repo),
-        mock.patch("plum_tools._gitrepo.repository._read_shared_refs", return_value=("", [], [])),
+        mock.patch("plum_tools._gitrepo.repository._read_shared_refs", return_value=("", [])),
         mock.patch("plum_tools._gitrepo.repository._read_worktree"),
     ):
         result = _collect_repositories(["/projects"], [], fetch=False, progress=progress)

@@ -91,34 +91,34 @@ def normalize_remote_url(url: str, repo_path: str) -> str:
     return str(local_path.resolve())
 
 
-def _normalize_remote_urls(repo: Repository, name: str, output: str) -> list[str]:
-    urls = []
-    for value in output.splitlines():
+def _read_remotes(repo: Repository, config_output: str) -> bool:
+    """解析 `config --null --get-regexp` 输出的 remote.<name>.url / pushurl，填充仓库远程信息。
+
+    返回是否配置了任何 remote 键，供调用方区分「未配置远程」与「地址无效」。
+    """
+    urls: dict[str, list[str]] = {}
+    matched = False
+    for item in config_output.split("\0"):
+        key, _, value = item.partition("\n")
+        match = re.fullmatch(r"remote\.(.+)\.(?:url|pushurl)", key) if key else None
+        if match is None:
+            continue
+        matched = True
+        name = match.group(1)
         try:
             if not value.strip():
                 raise ValueError("远程地址为空")
-            urls.append(normalize_remote_url(value, repo.path))
+            urls.setdefault(name, []).append(normalize_remote_url(value, repo.path))
         except (OSError, RuntimeError, ValueError):
             repo.errors.append(f"无法解析远程 {name} 的地址")
-    return urls
-
-
-def _read_remotes(repo: Repository, names: list[str]) -> None:
-    for name in sorted(names, key=lambda item: (item != "upstream", item != "origin", item)):
-        urls: list[str] = []
-        for options in (("--all",), ("--push", "--all")):
-            try:
-                output = _git(repo.path, "remote", "get-url", *options, name)
-                if not output.strip():
-                    raise GitScanError(f"远程 {name} 未配置地址")
-            except GitScanError as exc:
-                repo.errors.append(str(exc))
-                continue
-            urls.extend(_normalize_remote_urls(repo, name, output))
-        if urls:
-            repo.remotes[name] = list(dict.fromkeys(urls))
-            if not repo.remote_url:
-                repo.remote_name, repo.remote_url = name, urls[0]
+    for name in sorted(urls, key=lambda item: (item != "upstream", item != "origin", item)):
+        unique = list(dict.fromkeys(urls[name]))
+        if not unique:
+            continue
+        repo.remotes[name] = unique
+        if not repo.remote_url:
+            repo.remote_name, repo.remote_url = name, unique[0]
+    return matched
 
 
 def _identify_repository(path: str) -> Repository:
@@ -136,10 +136,12 @@ def _identify_repository(path: str) -> Repository:
         repo.common_dir = str((Path(path) / common).resolve())
         repo.worktree = str((Path(path) / git_dir).resolve()) != repo.common_dir
         repo.submodule = bool(superproject)
-        remotes = _git(path, "remote").splitlines()
-        if remotes:
-            _read_remotes(repo, remotes)
-        else:
+        # 一条 config 命令读取全部 remote 的 url/pushurl，替代 remote + 每个远程两次 get-url；
+        # --get-regexp 无匹配时退出码为 1，表示未配置远程而非命令失败。
+        config_output = _git(
+            path, "config", "--null", "--get-regexp", r"^remote\..*\.(url|pushurl)$", allowed_codes=(0, 1)
+        )
+        if not _read_remotes(repo, config_output):
             repo.issues.append(Status.NO_REMOTE.desc)
             repo.statuses.append(Status.NO_REMOTE)
         if repo.worktree and not repo.submodule:
@@ -308,11 +310,8 @@ def _read_bare_status(repo: Repository, stash: bool = True, ignored_statuses: tu
             repo.statuses.append(Status.STASH)
 
 
-def _read_shared_refs(
-    repo: Repository, fetch: bool, *, stash_details: bool = False
-) -> tuple[str | None, list[str], list[str]]:
+def _read_shared_refs(repo: Repository, fetch: bool) -> tuple[str | None, list[str]]:
     errors: list[str] = []
-    stashes: list[str] = []
     branches = None
     if fetch:
         try:
@@ -324,18 +323,23 @@ def _read_shared_refs(
         branches = _git(repo.path, "for-each-ref", f"--format={_BRANCH_FORMAT}", "refs/heads/")
     except GitScanError as exc:
         errors.append(str(exc))
-    if stash_details:
-        try:
-            stashes = _git(repo.path, "stash", "list").splitlines()
-        except GitScanError as exc:
-            errors.append(str(exc))
-    return branches, stashes, errors
+    return branches, errors
+
+
+def _read_stash_details(repo: Repository, stash: bool, detail: bool) -> None:
+    """仅在 status 报告了储藏记录且需要详情时读取 stash 列表，绝大多数仓库可省掉一次 git 进程。"""
+    if not (stash and detail and repo.counts.get("stash")):
+        return
+    try:
+        repo.stashes = _git(repo.path, "stash", "list").splitlines()
+    except GitScanError as exc:
+        repo.errors.append(str(exc))
 
 
 def _scan_repository(
     path: str,
     fetch: bool,
-    shared: dict[str, Future[tuple[str | None, list[str], list[str]]]],
+    shared: dict[str, Future[tuple[str | None, list[str]]]],
     lock: Lock,
     stash: bool = True,
     detail: bool = False,
@@ -350,12 +354,11 @@ def _scan_repository(
     # 首个检查线程负责共用引用；其他 worktree 等待同一个结果，避免重复 fetch 和分支查询。
     if owner:
         try:
-            future.set_result(_read_shared_refs(repo, fetch, stash_details=stash and detail))
+            future.set_result(_read_shared_refs(repo, fetch))
         except Exception as exc:
             future.set_exception(exc)
             raise
-    branches, stashes, errors = future.result()
-    repo.stashes = list(stashes)
+    branches, errors = future.result()
     repo.errors.extend(errors)
     try:
         if repo.bare:
@@ -366,6 +369,7 @@ def _scan_repository(
             repo.commit_time = int(_git(path, "show", "-s", "--format=%ct", "HEAD").strip())
     except GitScanError as exc:
         repo.errors.append(str(exc))
+    _read_stash_details(repo, stash, detail)
     if branches is not None:
         _read_branches(repo, branches, ignored_statuses)
     return repo

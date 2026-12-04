@@ -80,17 +80,22 @@ def iter_repositories(
     progress: RepositoryProgress | None = None,
 ) -> Generator[str, None, None]:
     """遍历 paths，按目录名或路径排除 exclude，逐个返回仓库路径。
+
     遍历错误追加至 errors，通过 progress 更新发现数量。
+    发现仓库后不再深入其工作区：子模块由 git status 单独检查，不再扫描工作区内嵌套的独立克隆。
     """
     for root, dirs, files in walk_directories(paths, errors, exclude):
-        found = ".git" in dirs or ".git" in files
-        if not found and "HEAD" in files and "config" in files and "objects" in dirs:
-            found = True
+        if ".git" in dirs or ".git" in files:
             dirs.clear()
+        elif "HEAD" in files and "config" in files and "objects" in dirs:
+            dirs.clear()
+        else:
+            if progress is not None:
+                progress.discovered(False)
+            continue
         if progress is not None:
-            progress.discovered(found)
-        if found:
-            yield root
+            progress.discovered(True)
+        yield root
 
 
 def _collect_repositories(  # pylint: disable=too-many-locals

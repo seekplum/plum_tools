@@ -30,23 +30,22 @@ def test_scan_repository_with_changes_and_stash() -> None:
     for modified, stash in ((True, True), (False, True), (False, False)):
         repo = Repository("/tmp", common_dir="/tmp/.git")
         output = "# branch.head main\0" + ("? test1\0" if modified else "") + ("# stash 1\0" if stash else "")
+        # 响应顺序：status → 仅在有 stash 时追加 stash list 详情。
+        responses = [output, "stash@{0}: test2\n"] if stash else [output]
         with (
             mock.patch("plum_tools._gitrepo.repository._identify_repository", return_value=repo),
             mock.patch(
                 "plum_tools._gitrepo.repository._read_shared_refs",
-                return_value=(
-                    "main\0refs/remotes/origin/main\0origin/main\0\0origin\0",
-                    ["stash@{0}: test2"] if stash else [],
-                    [],
-                ),
+                return_value=("main\0refs/remotes/origin/main\0origin/main\0\0origin\0", []),
             ) as refs,
-            mock.patch("plum_tools._gitrepo.repository._git", return_value=output),
+            mock.patch("plum_tools._gitrepo.repository._git", side_effect=responses) as git,
         ):
             result = _scan_repository("/tmp", False, {}, Lock(), detail=True)
         assert bool(result.issues) is (modified or stash)
         assert result.changes == ([{"status": "??", "path": "test1"}] if modified else [])
         assert result.stashes == (["stash@{0}: test2"] if stash else [])
-        refs.assert_called_once_with(repo, False, stash_details=True)
+        assert git.call_count == (2 if stash else 1)
+        refs.assert_called_once_with(repo, False)
 
 
 def test_scan_issues_details(capsys: pytest.CaptureFixture[str]) -> None:
@@ -95,14 +94,14 @@ def test_scan_repository_ignores_stash_details(modified: bool) -> None:
         mock.patch("plum_tools._gitrepo.repository._identify_repository", return_value=repo),
         mock.patch(
             "plum_tools._gitrepo.repository._read_shared_refs",
-            return_value=("main\0refs/remotes/origin/main\0origin/main\0\0origin\0", [], []),
+            return_value=("main\0refs/remotes/origin/main\0origin/main\0\0origin\0", []),
         ) as refs,
         mock.patch("plum_tools._gitrepo.repository._git", return_value=output) as git,
     ):
         result = _scan_repository(repo.path, False, {}, Lock(), stash=False, detail=True)
     assert bool(result.issues) is modified
     assert not result.stashes
-    refs.assert_called_once_with(repo, False, stash_details=False)
+    refs.assert_called_once_with(repo, False)
     assert "--show-stash" not in git.call_args.args
 
 
@@ -174,7 +173,7 @@ def test_scan_repository_keeps_command_errors() -> None:
     repo = Repository("/repo", common_dir="/repo/.git")
     with (
         mock.patch("plum_tools._gitrepo.repository._identify_repository", return_value=repo),
-        mock.patch("plum_tools._gitrepo.repository._read_shared_refs", return_value=(None, [], ["引用失败"])),
+        mock.patch("plum_tools._gitrepo.repository._read_shared_refs", return_value=(None, ["引用失败"])),
         mock.patch("plum_tools._gitrepo.repository._git", side_effect=GitScanError("git status 失败")),
     ):
         result = _scan_repository("/repo", False, {}, Lock(), detail=True)

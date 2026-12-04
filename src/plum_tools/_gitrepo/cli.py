@@ -42,12 +42,14 @@ def add_scan_parser(parser: argparse.ArgumentParser) -> None:
             "  gitrepo scan -p . --status issues -d\n"
             "  gitrepo scan -p . --group-by name\n"
             "  gitrepo scan -p . --host '*.xxx.net|github.com'\n"
-            "  gitrepo scan -p . --host-regex '.*\\.xxx\\.net|github\\.com' --json\n\n"
+            "  gitrepo scan -p . --host-regex '.*\\.xxx\\.net|github\\.com' --json\n"
+            "  gitrepo scan -p ~/GoProjects --exclude ~/GoProjects/pkg/mod\n\n"
             "远程分组依据全部远程地址的直接或间接关联。\n"
             "默认只与本地缓存的远程跟踪引用比较，可用 --fetch 更新引用。\n\n"
             "重复状态、统计和提交对比使用 --group-by 指定的分组依据。\n"
             "name 模式跨主机按目录名判断重复、比较提交和标记最新时间，统一在一张表内展示。\n"
-            "子模块检查本地改动，重复仓库统计和提交对比仅包含独立仓库及其普通 worktree。\n"
+            "子模块改动随父仓库状态展示，不再单独列出；工作区内嵌套的独立克隆需显式指定其路径。\n"
+            "依赖缓存、构建产物等大目录建议通过 --exclude 排除，可显著缩短遍历时间。\n"
             "终端和 JSON 输出将当前用户 Home 路径缩写为 ~。\n\n"
             "状态（默认 all，多个值匹配任一）：\n" + "\n".join(f"  {status:<16} {status.desc}" for status in Status)
         ),
