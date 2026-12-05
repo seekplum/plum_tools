@@ -67,6 +67,7 @@ def test_main_scan_issues_stash_options(options: list[str], stash: bool, exclude
         host_filter=None,
         json_output=False,
         detail=True,
+        backend=mock.ANY,
     )
 
 
@@ -125,6 +126,7 @@ def test_main_scan_stash_options(options: list[str]) -> None:
         host_filter=None,
         json_output=False,
         detail=False,
+        backend=mock.ANY,
     )
 
 

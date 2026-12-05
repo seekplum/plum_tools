@@ -7,10 +7,10 @@ from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
 from contextvars import copy_context
 from functools import partial
 from pathlib import Path
-from threading import Lock
 
 from rich.console import Console
 
+from plum_tools._gitrepo.backend import GitBackend, default_backend
 from plum_tools._gitrepo.grouping import _build_scan_report
 from plum_tools._gitrepo.history import compare_duplicate_heads
 from plum_tools._gitrepo.models import DirectoryScanError, Repository
@@ -20,7 +20,6 @@ from plum_tools._gitrepo.reporting import (
     _scan_json_repositories,
     write_json_result,
 )
-from plum_tools._gitrepo.repository import _scan_repository
 from plum_tools.utils.cli import cancel_current
 from plum_tools.utils.sorting import SortField
 
@@ -98,7 +97,7 @@ def iter_repositories(
         yield root
 
 
-def _collect_repositories(  # pylint: disable=too-many-locals
+def _collect_repositories(  # pylint: disable=too-many-locals,too-many-arguments
     paths: list[str],
     errors: list[DirectoryScanError],
     fetch: bool,
@@ -108,13 +107,13 @@ def _collect_repositories(  # pylint: disable=too-many-locals
     detail: bool = False,
     *,
     ignored_statuses: tuple[str, ...] = (),
+    backend: GitBackend | None = None,
 ) -> list[Repository]:
     repos: list[Repository] = []
+    git_backend = backend or default_backend()
     scan_repository = partial(
-        _scan_repository,
+        git_backend.scan,
         fetch=fetch,
-        shared={},
-        lock=Lock(),
         stash=stash,
         detail=detail,
         ignored_statuses=ignored_statuses,
@@ -154,7 +153,7 @@ def _collect_repositories(  # pylint: disable=too-many-locals
     return sorted(repos, key=lambda repo: repo.path)
 
 
-def scan_projects(  # pylint: disable=too-many-arguments
+def scan_projects(  # pylint: disable=too-many-arguments,too-many-locals
     paths: list[str],
     group_by: str = "remote",
     statuses: tuple[str, ...] = ("all",),
@@ -168,9 +167,11 @@ def scan_projects(  # pylint: disable=too-many-arguments
     detail: bool = False,
     sort: list[SortField] | None = None,
     ignored_statuses: tuple[str, ...] = (),
+    backend: GitBackend | None = None,
 ) -> None:
     """扫描 paths，按 group_by 合并，用 statuses 和 host_filter 筛选结果。
     detail 展示文件及 stash 详情；JSON 始终包含详情，compact 仅精简表格。
+    backend 缺省为 subprocess 实现（行为不变），可注入 pygit2 后端加速。
     """
     errors: list[DirectoryScanError] = []
     with RepositoryProgress(Console(stderr=json_output)) as progress:
@@ -183,6 +184,7 @@ def scan_projects(  # pylint: disable=too-many-arguments
             stash,
             detail or json_output,
             **({"ignored_statuses": ignored_statuses} if ignored_statuses else {}),
+            backend=backend,
         )
         progress.update(progress.checking, description="比较重复仓库")
         compare_duplicate_heads(repos, group_by)

@@ -110,6 +110,12 @@ def add_scan_parser(parser: argparse.ArgumentParser) -> None:
         help="筛选前忽略指定状态，多个值用空格分隔。submodule-pointer 仅忽略子模块未暂存的提交指针变化",
     )
     scan.add_argument("--fetch", action="store_true", help="先更新所有已配置远程的引用，再检查状态；默认不更新引用")
+    scan.add_argument(
+        "--backend",
+        choices=("subprocess", "pygit2"),
+        default="subprocess",
+        help="读取后端：subprocess 每次调用 git（默认，行为不变）；pygit2 进程内读 libgit2，更快但不支持 --fetch，需安装 pygit2",
+    )
     hosts = scan.add_mutually_exclusive_group()
     hosts.add_argument(
         "--host",

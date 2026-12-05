@@ -2,7 +2,12 @@
 
 from typing import Any
 
+from rich.console import Console
+from rich.text import Text
+
+from plum_tools._gitrepo.backend import resolve_backend
 from plum_tools._gitrepo.cli import add_scan_parser
+from plum_tools._gitrepo.models import GitScanError
 from plum_tools._gitrepo.scanner import scan_projects
 from plum_tools.utils.cli import cli_entry
 from plum_tools.utils.parser import get_base_parser
@@ -21,6 +26,11 @@ def main() -> None:
         display_options["sort"] = args.sort
     if args.ignore_status:
         display_options["ignored_statuses"] = tuple(dict.fromkeys(args.ignore_status))
+    try:
+        backend = resolve_backend(args.backend)
+    except GitScanError as exc:
+        Console(stderr=True).print(Text(f"读取失败：{exc}", style="red"))
+        raise SystemExit(1) from exc
     scan_projects(
         args.path,
         args.group_by,
@@ -31,6 +41,7 @@ def main() -> None:
         host_filter=args.host_filter,
         json_output=args.json_output,
         detail=args.detail,
+        backend=backend,
         **display_options,
     )
 

@@ -235,6 +235,8 @@ def test_scan_json_filtering_preserves_all_scan_totals(
         progress: object,
         stash: bool,
         detail: bool,
+        *,
+        backend: object = None,
     ) -> list[Repository]:
         assert paths == ["/projects"]
         assert fetch is True

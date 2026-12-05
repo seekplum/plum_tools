@@ -23,6 +23,11 @@ classifiers = [
   "Programming Language :: Python :: 3.13",
   "Programming Language :: Python :: 3.14"
 ]
+# 可选加速后端：gitrepo --backend pygit2 需要安装；默认 subprocess 行为不变。
+[project.optional-dependencies]
+pygit2 = [
+  "pygit2>=1.19",
+]
 
 [tool.hatch.build.targets.sdist]
 exclude = [
@@ -74,6 +79,7 @@ dev = [
     "isort>=8.0.1",
     "mock>=5.2.0",
     "mypy>=1.20.1",
+    "pygit2>=1.19",
     "poethepoet>=0.37.0",
     "pre-commit>=4.5.1",
     "pylint>=4.0.5",
