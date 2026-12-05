@@ -49,18 +49,24 @@ class Pygit2Backend:
             repo.errors.append(str(exc))
             return repo
 
-        self._identify(repo, lib)
-        branches, errors = self._shared_refs(repo, lib, fetch)
-        repo.errors.extend(errors)
+        branches = None
+        stage = "读取仓库信息"
         try:
+            self._identify(repo, lib)
+            branches, errors = self._shared_refs(repo, lib, fetch)
+            repo.errors.extend(errors)
+            stage = "读取仓库状态"
             if repo.bare:
                 self._read_bare(repo, lib, stash, ignored_statuses)
             else:
                 self._read_worktree(repo, lib, stash, detail, ignored_statuses)
             if repo.branch.startswith("HEAD@"):
                 repo.commit_time = self._committer_time(lib, repo.commit)
-        except GitScanError as exc:
-            repo.errors.append(str(exc))
+        except (pygit2.GitError, KeyError, OSError, GitScanError) as exc:
+            repo.errors.append(f"{stage}失败：{exc}")
+        finally:
+            # 批量扫描时立即释放 pack 文件句柄，避免累积到下一次垃圾回收。
+            lib.free()
         if branches is not None:
             self._read_branches(repo, branches, ignored_statuses)
         return repo
@@ -96,20 +102,20 @@ class Pygit2Backend:
         parent = pygit2.discover_repository(os.path.dirname(os.path.abspath(lib.path)))
         if not parent:
             return False
+        parent_repo = pygit2.Repository(parent)
         try:
-            parent_repo = pygit2.Repository(parent)
-        except Exception:
+            my_gitdir = os.path.abspath(lib.path)
+            for item in parent_repo.index:
+                if item.mode == _GITLINK:
+                    try:
+                        sub_abs = os.path.abspath(os.path.join(parent_repo.workdir or parent, item.path))
+                    except (OSError, ValueError):
+                        continue
+                    if os.path.abspath(f"{sub_abs}.git") == my_gitdir:
+                        return True
             return False
-        my_gitdir = os.path.abspath(lib.path)
-        for item in parent_repo.index:
-            if item.mode == _GITLINK:
-                try:
-                    sub_abs = os.path.abspath(os.path.join(parent_repo.workdir or parent, item.path))
-                except (OSError, ValueError):
-                    continue
-                if os.path.abspath(f"{sub_abs}.git") == my_gitdir:
-                    return True
-        return False
+        finally:
+            parent_repo.free()
 
     def _read_remotes(self, repo: Repository, lib: pygit2.Repository) -> None:
         """读取全部 remote 的 url/pushurl，等价 config --get-regexp；无远程标记 no-remote。"""
@@ -153,8 +159,8 @@ class Pygit2Backend:
             try:
                 cached = self._branch_output(lib)
                 cached_errors = []
-            except GitScanError as exc:
-                cached, cached_errors = None, [str(exc)]
+            except (pygit2.GitError, KeyError, OSError, GitScanError) as exc:
+                cached, cached_errors = None, [f"读取分支引用失败：{exc}"]
             self._shared[key] = (cached, cached_errors)
             repo.errors.extend(cached_errors)
             return cached, []
