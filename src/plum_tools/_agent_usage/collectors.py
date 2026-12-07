@@ -4,12 +4,20 @@ from __future__ import annotations
 
 import json
 import sqlite3
+from collections.abc import Iterator
 from contextlib import closing
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from plum_tools._agent_usage.events import claude_event, codex_event, iter_events, normalize_call, opencode_call
+from plum_tools._agent_usage.events import (
+    antigravity_event,
+    claude_event,
+    codex_event,
+    iter_events,
+    normalize_call,
+    opencode_call,
+)
 from plum_tools._agent_usage.inventory import inventory, opencode_mcp_names, rule_name
 from plum_tools._agent_usage.models import (
     DEFAULT_CLIENTS,
@@ -79,6 +87,46 @@ def record_call(  # pylint: disable=too-many-arguments
     count_call(records, seen_calls, key, kind, name, client, when, evidence, tool)
 
 
+def _hook_mcp_tool(client: Client | str, tool_name: object, call_id: object) -> str | None:
+    """从 Hook 的 tool_name 中提取 MCP 工具名。"""
+    parsed = normalize_call(client, tool_name, call_id, None)
+    if parsed and parsed[0] == Kind.MCP:
+        return parsed[3]
+    if client == Client.ANTIGRAVITY and isinstance(tool_name, str) and tool_name and tool_name != "call_mcp_tool":
+        return tool_name
+    return None
+
+
+def _iter_log_files(root: Path, client: Client) -> Iterator[Path]:
+    """按客户端布局枚举唯一会话日志，避免重复扫描 Antigravity 精简版与分片。"""
+    if client != Client.ANTIGRAVITY:
+        yield from root.rglob("*.jsonl")
+        return
+    for entry in sorted(root.iterdir()):
+        if not entry.is_dir():
+            continue
+        logs_dir = entry / ".system_generated" / "logs"
+        full_log = logs_dir / "transcript_full.jsonl"
+        if full_log.is_file():
+            yield full_log
+            continue
+        compact_log = logs_dir / "transcript.jsonl"
+        if compact_log.is_file():
+            yield compact_log
+
+
+def _log_session_id(path: Path, client: Client) -> str:
+    """为 Antigravity transcript 提取会话目录 ID，其余客户端沿用路径。"""
+    if (
+        client == Client.ANTIGRAVITY
+        and len(path.parents) >= 3
+        and path.parent.name == "logs"
+        and path.parent.parent.name == ".system_generated"
+    ):
+        return path.parents[2].name
+    return str(path)
+
+
 # pylint: disable=too-many-locals
 def scan_hooks(home: Path, records: dict, clients: tuple[Client, ...]) -> tuple[dict, set]:
     """读取 Hook 事件，返回覆盖信息和用于历史日志去重的事件键。"""
@@ -88,9 +136,13 @@ def scan_hooks(home: Path, records: dict, clients: tuple[Client, ...]) -> tuple[
     if not stats["exists"]:
         return stats, seen_calls
     with closing(sqlite3.connect(database.as_uri() + "?mode=ro", uri=True)) as connection:
-        events = connection.execute("""SELECT event_id, observed_at, client, kind, name, outcome, tool_use_id, tool_name
+        events = connection.execute("""SELECT event_id, observed_at, client, kind, name, outcome,
+               tool_use_id, tool_name, session_id, turn_id
                FROM usage_events ORDER BY observed_at""")
-        for event_id, when, client, kind, name, outcome, call_id, tool_name in events:
+        for raw_row in events:
+            event_id, when, client, kind, name, outcome, call_id, tool_name = raw_row[:8]
+            session_id = raw_row[8] if len(raw_row) > 8 else None
+            turn_id = raw_row[9] if len(raw_row) > 9 else None
             if client not in clients:
                 continue
             stats["events"] += 1
@@ -105,11 +157,7 @@ def scan_hooks(home: Path, records: dict, clients: tuple[Client, ...]) -> tuple[
                     row["evidence"].append("claude_command_expansion")
             elif kind in (Kind.SKILL, Kind.MCP):
                 key = (client, call_id) if call_id else ("hook", event_id)
-                tool = None
-                if kind == Kind.MCP:
-                    parsed = normalize_call(client, tool_name, call_id, None)
-                    if parsed and parsed[0] == Kind.MCP:
-                        tool = parsed[3]
+                tool = _hook_mcp_tool(client, tool_name, call_id) if kind == Kind.MCP else None
                 count_call(
                     records,
                     seen_calls,
@@ -121,6 +169,14 @@ def scan_hooks(home: Path, records: dict, clients: tuple[Client, ...]) -> tuple[
                     "hook_" + outcome,
                     tool,
                 )
+                if (
+                    client == Client.ANTIGRAVITY
+                    and isinstance(session_id, str)
+                    and session_id
+                    and isinstance(turn_id, str)
+                    and turn_id
+                ):
+                    seen_calls.add((Client.ANTIGRAVITY, f"{session_id}:{turn_id}:{kind}:{name}"))
                 record(records, kind, name)["hook_calls"] += 1
     return stats, seen_calls
 
@@ -145,7 +201,7 @@ def scan_logs(home: Path, records: dict, seen_calls: set, clients: tuple[Client,
             root = home / relative
             if not root.is_dir():
                 continue
-            for path in root.rglob("*.jsonl"):
+            for path in _iter_log_files(root, client):
                 _scan_log_file(home, path, client, records, seen_calls, stats, attributed)
     for name, sessions in attributed.items():
         record(records, Kind.SKILL, name)["attributed_sessions"] = len(sessions)
@@ -221,9 +277,10 @@ def collect(home: Path, clients: tuple[Client, ...] = DEFAULT_CLIENTS) -> dict:
     missing = inventory(home, records, clients)
     coverage = {}
     seen_calls: set[tuple] = set()
-    if Client.CLAUDE in clients or Client.CODEX in clients:
+    log_clients = tuple(client for client in clients if client in LOG_DIRS)
+    if log_clients:
         hook_coverage, seen_calls = scan_hooks(home, records, clients)
-        coverage.update(scan_logs(home, records, seen_calls, clients))
+        coverage.update(scan_logs(home, records, seen_calls, log_clients))
         coverage["hooks"] = hook_coverage
     if Client.OPENCODE in clients:
         coverage[Client.OPENCODE] = scan_opencode(home, records, seen_calls)
@@ -234,6 +291,8 @@ def collect(home: Path, clients: tuple[Client, ...] = DEFAULT_CLIENTS) -> dict:
         limitations.append("Codex 技能读取 SKILL.md 仅是推断信号；启用 Hook 前的嵌套 MCP 调用仍可能遗漏。")
     if Client.OPENCODE in clients:
         limitations.append("OpenCode 配置不可读时，MCP 名称按工具前缀推断。")
+    if Client.ANTIGRAVITY in clients:
+        limitations.append("Antigravity 技能按读取 SKILL.md 统计；未启用 Hook 时仅覆盖现存会话 transcript。")
     limitations.append("规则只统计所选客户端明确读取的文件；自动注入和 Codex 规则触发没有逐条事件。")
     return {
         "clients": list(clients),
@@ -266,9 +325,14 @@ def _scan_log_file(
     attributed: dict[str, set[str]],
 ) -> None:
     """扫描单个会话，保留 Codex 两类 MCP 事件的优先级与去重语义。"""
-    parse_event = claude_event if client == Client.CLAUDE else codex_event
+    parsers = {
+        Client.CLAUDE: claude_event,
+        Client.CODEX: codex_event,
+        Client.ANTIGRAVITY: antigravity_event,
+    }
+    parse_event = parsers[client]
     stats["files"] += 1
-    session = str(path)
+    session = _log_session_id(path, client)
     codex_functions: list[tuple] = []
     codex_ends: list[tuple] = []
     for line_number, event, when in iter_events(path, stats):

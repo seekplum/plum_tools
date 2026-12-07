@@ -203,10 +203,8 @@ def print_rich(report: dict, sort: list[SortField] | None = None) -> None:
         for column in columns:
             numeric = column in (
                 "调用",
-                "Claude",
-                "Codex",
+                *CLIENT_LABELS.values(),
                 "Codex 推断",
-                "OpenCode",
                 "展开",
                 "归因会话",
                 "钩子调用",

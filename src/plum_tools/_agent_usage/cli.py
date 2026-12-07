@@ -41,7 +41,7 @@ def main() -> int:
         "--client",
         nargs="+",
         choices=tuple(Client),
-        help="统计客户端，多个客户端用空格分隔；默认 claude、codex",
+        help=f"统计客户端，多个客户端用空格分隔；默认 {Client.CLAUDE}、{Client.CODEX}、{Client.ANTIGRAVITY}",
     )
     parser.add_argument(
         "--format",

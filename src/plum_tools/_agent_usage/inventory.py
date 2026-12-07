@@ -43,6 +43,33 @@ def opencode_mcp_names(home: Path) -> tuple[set[str], bool]:
     return set(), False
 
 
+def antigravity_mcp_names(path: Path) -> set[str]:
+    """读取 Antigravity MCP 配置中的服务名称。"""
+    with path.open(encoding="utf-8") as stream:
+        config = json.load(stream)
+    servers = config.get("mcpServers", {}) if isinstance(config, dict) else {}
+    return set(servers) if isinstance(servers, dict) else set()
+
+
+def _inventory_antigravity_mcp(home: Path, records: dict) -> list[str]:
+    """读取 Antigravity 全局及插件 MCP 配置。"""
+    missing: list[str] = []
+    ag_config = home / ".gemini/config/mcp_config.json"
+    names: set[str] = set()
+    if ag_config.is_file():
+        names.update(antigravity_mcp_names(ag_config))
+    else:
+        missing.append(".gemini/config/mcp_config.json")
+    plugins_dir = home / ".gemini/config/plugins"
+    if plugins_dir.is_dir():
+        for plugin_mcp in plugins_dir.glob("*/mcp_config.json"):
+            if plugin_mcp.is_file():
+                names.update(antigravity_mcp_names(plugin_mcp))
+    for name in names:
+        record(records, Kind.MCP, name)["configured_clients"].append(Client.ANTIGRAVITY)
+    return missing
+
+
 def inventory(home: Path, records: dict, clients: tuple[Client, ...]) -> list[str]:
     """读取已安装技能、规则和当前 MCP 配置名称。"""
     missing = _inventory_skills(home, records, clients)
@@ -93,6 +120,9 @@ def _inventory_mcp(home: Path, records: dict, clients: tuple[Client, ...]) -> li
         for name in opencode_names:
             record(records, Kind.MCP, name)["configured_clients"].append(Client.OPENCODE)
 
+    if Client.ANTIGRAVITY in clients:
+        missing.extend(_inventory_antigravity_mcp(home, records))
+
     return missing
 
 
@@ -105,7 +135,7 @@ def _inventory_rules(home: Path, records: dict, clients: tuple[Client, ...]) -> 
             for path in root.rglob("*"):
                 if path.is_file() and path.suffix in (".md", ".rules"):
                     record(records, Kind.RULE, path.relative_to(home).as_posix())
-    for relative in (".agents/AGENTS.md", *(RULE_FILES[client] for client in clients)):
+    for relative in (".agents/AGENTS.md", *(path for client in clients for path in RULE_FILES[client])):
         if (home / relative).is_file():
             record(records, Kind.RULE, relative)
 

@@ -15,6 +15,7 @@ class Client(StrEnum):
     CLAUDE = "claude"
     CODEX = "codex"
     OPENCODE = "opencode"
+    ANTIGRAVITY = "antigravity"
 
 
 class Kind(StrEnum):
@@ -44,19 +45,30 @@ class ReportMode(StrEnum):
 # 支持的客户端及默认选择。
 CLIENTS = tuple(client for client in Client if client != Client.ALL)
 # 默认统计 Claude 和 Codex。
-DEFAULT_CLIENTS = (Client.CLAUDE, Client.CODEX)
+DEFAULT_CLIENTS = (Client.CLAUDE, Client.CODEX, Client.ANTIGRAVITY)
 # 产品名在表头和日志来源中使用统一大小写。
-CLIENT_LABELS = {Client.CLAUDE: "Claude", Client.CODEX: "Codex", Client.OPENCODE: "OpenCode"}
+CLIENT_LABELS = {
+    Client.CLAUDE: "Claude",
+    Client.CODEX: "Codex",
+    Client.OPENCODE: "OpenCode",
+    Client.ANTIGRAVITY: "Antigravity",
+}
 # 各客户端独有的技能目录。
 SKILL_DIRS = {
     Client.CLAUDE: ".claude/skills",
     Client.CODEX: ".codex/skills",
     Client.OPENCODE: ".config/opencode/skills",
+    Client.ANTIGRAVITY: ".gemini/config/skills",
 }
-# 两种客户端的会话日志目录。
+# 各客户端的会话日志目录。
 LOG_DIRS = {
     Client.CLAUDE: (".claude/projects",),
     Client.CODEX: (".codex/sessions", ".codex/archived_sessions"),
+    Client.ANTIGRAVITY: (
+        ".gemini/antigravity/brain",
+        ".gemini/antigravity-cli/brain",
+        ".gemini/antigravity-ide/brain",
+    ),
 }
 # Hook 事件数据库保留在 chezmoi 忽略的本机状态目录。
 HOOK_DB = ".local/state/agent-usage/usage.sqlite3"
@@ -64,15 +76,22 @@ HOOK_DB = ".local/state/agent-usage/usage.sqlite3"
 OPENCODE_DB = ".local/share/opencode/opencode.db"
 # 只把明确的技能文件路径当作 Codex 技能读取的弱信号。
 SKILL_READ = re.compile(r"(?:^|/)skills/([A-Za-z0-9._-]+)/SKILL\.md\b")
+# 匹配 Antigravity 显式读取 SKILL.md 的完整路径。
+ANTIGRAVITY_SKILL_PATH = re.compile(r"(?:^|/)skills/([A-Za-z0-9._-]+)/SKILL\.md$")
 # 可明确归类的用户规则目录和文件。
-RULE_ROOTS = {Client.CLAUDE: ".claude/rules", Client.CODEX: ".codex/rules"}
+RULE_ROOTS = {
+    Client.CLAUDE: ".claude/rules",
+    Client.CODEX: ".codex/rules",
+    Client.ANTIGRAVITY: ".gemini/config/rules",
+}
 RULE_FILES = {
-    Client.CLAUDE: ".claude/CLAUDE.md",
-    Client.CODEX: ".codex/AGENTS.md",
-    Client.OPENCODE: ".config/opencode/AGENTS.md",
+    Client.CLAUDE: (".claude/CLAUDE.md",),
+    Client.CODEX: (".codex/AGENTS.md",),
+    Client.OPENCODE: (".config/opencode/AGENTS.md",),
+    Client.ANTIGRAVITY: (".gemini/GEMINI.md", ".gemini/config/AGENTS.md", ".gemini/config/GEMINI.md"),
 }
 # 项目级规则仅在工具明确读取时纳入统计，不遍历整个用户目录。
-RULE_BASENAMES = ("AGENTS.md", "CLAUDE.md")
+RULE_BASENAMES = ("AGENTS.md", "CLAUDE.md", "GEMINI.md")
 # 报告统一使用北京时间，底层日志仍保留 UTC。
 BEIJING_TIMEZONE = timezone(timedelta(hours=8))
 

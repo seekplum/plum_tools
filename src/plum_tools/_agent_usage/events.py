@@ -8,7 +8,15 @@ from pathlib import Path
 from typing import Any
 
 from plum_tools._agent_usage.inventory import rule_name
-from plum_tools._agent_usage.models import SKILL_READ, Client, Kind, earlier, later, timestamp
+from plum_tools._agent_usage.models import (
+    ANTIGRAVITY_SKILL_PATH,
+    SKILL_READ,
+    Client,
+    Kind,
+    earlier,
+    later,
+    timestamp,
+)
 
 
 def iter_events(path: Path, stats: dict) -> Iterator[tuple[int, dict, str | None]]:
@@ -23,7 +31,7 @@ def iter_events(path: Path, stats: dict) -> Iterator[tuple[int, dict, str | None
                     continue
                 if not isinstance(event, dict):
                     continue
-                when = timestamp(event.get("timestamp"))
+                when = timestamp(event.get("timestamp") or event.get("created_at"))
                 stats["first"] = earlier(stats["first"], when)
                 stats["last"] = later(stats["last"], when)
                 yield line_number, event, when
@@ -141,3 +149,96 @@ def opencode_call(
         )
     mcp = opencode_mcp_tool(name, servers, configured)
     return (Kind.MCP, *mcp) if mcp else None
+
+
+def _antigravity_arg_text(args: dict, *keys: str) -> str | None:
+    """提取 Antigravity 工具参数文本，兼容 compact transcript 中的 JSON 引号字符串。"""
+    for key in keys:
+        value = args.get(key)
+        if not isinstance(value, str) or not value:
+            continue
+        if len(value) >= 2 and value[0] == '"' and value[-1] == '"':
+            try:
+                decoded = json.loads(value)
+                if isinstance(decoded, str):
+                    value = decoded
+            except ValueError:
+                pass
+        if value:
+            return value
+    return None
+
+
+def _antigravity_call_id(item: dict, session: str, step_idx: int | None, kind: Kind, name: str) -> str | None:
+    """优先使用原始 call id，缺失时按会话与 step 构造与 Hook 对齐的去重键。"""
+    raw_id = item.get("id")
+    if isinstance(raw_id, str) and raw_id:
+        return raw_id
+    if step_idx is not None and kind in (Kind.SKILL, Kind.MCP):
+        return f"{session}:{step_idx}:{kind}:{name}"
+    return None
+
+
+def _antigravity_mcp_call(
+    name: str, args: dict[str, Any], item: dict, session: str, step_idx: int | None
+) -> tuple[Kind, str, Any, str | None] | None:
+    """解析 Antigravity 的 MCP 工具与资源调用。"""
+    if name == "call_mcp_tool":
+        server = _antigravity_arg_text(args, "ServerName", "server_name")
+        tool = _antigravity_arg_text(args, "ToolName", "tool_name")
+    elif name in ("list_resources", "read_resource"):
+        server = _antigravity_arg_text(args, "ServerName", "server_name")
+        tool = name
+    elif name.startswith("mcp__") and "__" in name[5:]:
+        server, tool = name[5:].split("__", 1)
+    else:
+        return None
+    if not server:
+        return None
+    return Kind.MCP, server, _antigravity_call_id(item, session, step_idx, Kind.MCP, server), tool
+
+
+def _parse_antigravity_tool_call(
+    item: dict, session: str, step_idx: int | None
+) -> tuple[Kind, str, Any, str | None] | None:
+    """将单条 Antigravity tool_call 映射为技能、MCP 或规则读取。"""
+    name = item.get("name")
+    if not isinstance(name, str) or not name:
+        return None
+    raw_args = item.get("args")
+    args: dict[str, Any] = raw_args if isinstance(raw_args, dict) else {}
+    mcp = _antigravity_mcp_call(name, args, item, session, step_idx)
+    if mcp:
+        return mcp
+    if name not in ("read_file", "view_file"):
+        return None
+    file_path = _antigravity_arg_text(args, "Path", "AbsolutePath", "file_path")
+    if not file_path:
+        return None
+    normalized = file_path.replace("\\", "/")
+    match = ANTIGRAVITY_SKILL_PATH.search(normalized)
+    if match and match.group(1) != ".system" and "/.system/" not in normalized:
+        skill = match.group(1)
+        return Kind.SKILL, skill, _antigravity_call_id(item, session, step_idx, Kind.SKILL, skill), None
+    raw_id = item.get("id")
+    return Kind.RULE, file_path, raw_id if isinstance(raw_id, str) and raw_id else None, None
+
+
+def antigravity_event(event: dict, session: str) -> tuple[str, None, list]:
+    """提取 Antigravity PLANNER_RESPONSE 中的工具调用。"""
+    if event.get("type") != "PLANNER_RESPONSE":
+        return session, None, []
+    tool_calls = event.get("tool_calls")
+    if not isinstance(tool_calls, list):
+        return session, None, []
+    step_index = event.get("step_index")
+    base_step = step_index if isinstance(step_index, int) else None
+    calls = []
+    for index, item in enumerate(tool_calls):
+        if not isinstance(item, dict):
+            continue
+        step_idx = base_step + 1 + index if base_step is not None else None
+        call = _parse_antigravity_tool_call(item, session, step_idx)
+        if call:
+            calls.append(call)
+    return session, None, calls

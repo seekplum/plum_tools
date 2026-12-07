@@ -20,6 +20,7 @@ from plum_tools._agent_usage.collectors import (
     scan_opencode,
 )
 from plum_tools._agent_usage.events import (
+    antigravity_event,
     claude_event,
     codex_event,
     iter_events,
@@ -27,7 +28,13 @@ from plum_tools._agent_usage.events import (
     opencode_call,
     opencode_mcp_tool,
 )
-from plum_tools._agent_usage.inventory import claude_mcp_names, inventory, opencode_mcp_names, rule_name
+from plum_tools._agent_usage.inventory import (
+    antigravity_mcp_names,
+    claude_mcp_names,
+    inventory,
+    opencode_mcp_names,
+    rule_name,
+)
 from plum_tools._agent_usage.models import (
     Client,
     Kind,
@@ -597,7 +604,7 @@ def test_scan_opencode_sqlite_error(tmp_path: Path) -> None:
 
 def test_collect_default_clients(tmp_path: Path) -> None:
     report = collect(tmp_path)
-    assert report["clients"] == [Client.CLAUDE, Client.CODEX]
+    assert report["clients"] == [Client.CLAUDE, Client.CODEX, Client.ANTIGRAVITY]
     assert "limitations" in report
     assert "items" in report
 
@@ -991,3 +998,188 @@ def test_opencode_mcp_names_jsonc_missing(tmp_path: Path) -> None:
     names, configured = opencode_mcp_names(tmp_path)
     assert names == set()
     assert configured is False
+
+
+# ---------- Antigravity 支持 ----------
+
+
+def test_iter_events_parses_created_at(tmp_path: Path) -> None:
+    path = tmp_path / "transcript_full.jsonl"
+    path.write_text('{"created_at": "2026-12-07T14:03:50Z", "type": "USER_INPUT"}\n', encoding="utf-8")
+    stats = {"first": None, "last": None, "invalid_lines": 0, "unreadable_files": 0}
+    events = list(iter_events(path, stats))
+    assert len(events) == 1
+    assert stats["first"] == "2026-12-07T14:03:50Z"
+    assert stats["last"] == "2026-12-07T14:03:50Z"
+
+
+def test_antigravity_event_extracts_mcp_skill_and_rule() -> None:
+    event = {
+        "type": "PLANNER_RESPONSE",
+        "step_index": 10,
+        "tool_calls": [
+            {"name": "call_mcp_tool", "args": {"ServerName": "context7", "ToolName": "query-docs"}},
+            {"name": "mcp__drawio__create_new_diagram", "args": {}},
+            {"name": "read_resource", "args": {"ServerName": '"docs_srv"'}},
+            {"name": "read_file", "args": {"Path": '"/Users/demo/.agents/skills/python-unittest/SKILL.md"'}},
+            {"name": "view_file", "args": {"AbsolutePath": "/Users/demo/.gemini/skills/.system/SKILL.md"}},
+            {"name": "read_file", "args": {"Path": "/Users/demo/project/GEMINI.md"}},
+        ],
+    }
+    _, _, calls = antigravity_event(event, "conv-1")
+    assert calls == [
+        (Kind.MCP, "context7", "conv-1:11:mcp:context7", "query-docs"),
+        (Kind.MCP, "drawio", "conv-1:12:mcp:drawio", "create_new_diagram"),
+        (Kind.MCP, "docs_srv", "conv-1:13:mcp:docs_srv", "read_resource"),
+        (Kind.SKILL, "python-unittest", "conv-1:14:skill:python-unittest", None),
+        (Kind.RULE, "/Users/demo/.gemini/skills/.system/SKILL.md", None, None),
+        (Kind.RULE, "/Users/demo/project/GEMINI.md", None, None),
+    ]
+
+
+def test_antigravity_event_ignores_non_planner() -> None:
+    _, _, calls = antigravity_event({"type": "GENERIC", "tool_calls": []}, "conv-1")
+    assert calls == []
+
+
+def test_antigravity_inventory_skills_mcp_and_rules(tmp_path: Path) -> None:
+    skill_dir = tmp_path / ".gemini/config/skills/demo"
+    skill_dir.mkdir(parents=True)
+    (skill_dir / "SKILL.md").write_text("x", encoding="utf-8")
+    (tmp_path / ".gemini/config/mcp_config.json").write_text(
+        json.dumps({"mcpServers": {"context7": {"command": "npx"}}}),
+        encoding="utf-8",
+    )
+    plugin_dir = tmp_path / ".gemini/config/plugins/my-plugin"
+    plugin_dir.mkdir(parents=True)
+    (plugin_dir / "mcp_config.json").write_text(
+        json.dumps({"mcpServers": {"plugin_srv": {"command": "node"}}}),
+        encoding="utf-8",
+    )
+    rules_dir = tmp_path / ".gemini/config/rules"
+    rules_dir.mkdir(parents=True)
+    (rules_dir / "style.md").write_text("x", encoding="utf-8")
+    (tmp_path / ".gemini/GEMINI.md").write_text("x", encoding="utf-8")
+
+    assert antigravity_mcp_names(tmp_path / ".gemini/config/mcp_config.json") == {"context7"}
+    records: dict = {}
+    missing = inventory(tmp_path, records, (Client.ANTIGRAVITY,))
+    assert ".gemini/config/skills" not in missing
+    assert ".gemini/config/mcp_config.json" not in missing
+    assert (Kind.SKILL, "demo") in records
+    assert (Kind.MCP, "context7") in records
+    assert (Kind.MCP, "plugin_srv") in records
+    assert (Kind.RULE, ".gemini/GEMINI.md") in records
+    assert (Kind.RULE, ".gemini/config/rules/style.md") in records
+    assert rule_name(tmp_path, str(tmp_path / "proj/GEMINI.md")) == "proj/GEMINI.md"
+
+
+def test_antigravity_scan_prefers_full_transcript_and_dedups_with_hooks(tmp_path: Path) -> None:
+    logs_dir = tmp_path / ".gemini/antigravity/brain/conv-1/.system_generated/logs"
+    chunks_dir = logs_dir / "chunks/transcript_full"
+    chunks_dir.mkdir(parents=True)
+    line = json.dumps(
+        {
+            "step_index": 14,
+            "type": "PLANNER_RESPONSE",
+            "created_at": "2026-12-07T14:04:12Z",
+            "tool_calls": [
+                {"name": "read_file", "args": {"Path": str(tmp_path / ".agents/skills/demo/SKILL.md")}},
+                {"name": "call_mcp_tool", "args": {"ServerName": "context7", "ToolName": "query-docs"}},
+                {"name": "read_file", "args": {"Path": str(tmp_path / "proj/GEMINI.md")}},
+            ],
+        }
+    )
+    (logs_dir / "transcript_full.jsonl").write_text(line + "\n", encoding="utf-8")
+    (logs_dir / "transcript.jsonl").write_text(line + "\n", encoding="utf-8")
+    (chunks_dir / "00000000.jsonl").write_text(line + "\n", encoding="utf-8")
+
+    database = tmp_path / ".local/state/agent-usage/usage.sqlite3"
+    database.parent.mkdir(parents=True)
+    database.write_text("x", encoding="utf-8")
+    fake_conn = mock.MagicMock()
+    fake_conn.execute.return_value = [
+        (
+            "antigravity:conv-1:call_1",
+            "2026-12-07T14:04:13Z",
+            Client.ANTIGRAVITY,
+            Kind.SKILL,
+            "demo",
+            "completed",
+            "call_1",
+            "read_file",
+            "conv-1",
+            "15",
+        ),
+        (
+            "antigravity:conv-1:call_2",
+            "2026-12-07T14:04:14Z",
+            Client.ANTIGRAVITY,
+            Kind.MCP,
+            "context7",
+            "completed",
+            "call_2",
+            "query-docs",
+            "conv-1",
+            "16",
+        ),
+    ]
+    with mock.patch("plum_tools._agent_usage.collectors.sqlite3.connect", return_value=fake_conn):
+        report = collect(tmp_path, (Client.ANTIGRAVITY,))
+
+    assert report["clients"] == [Client.ANTIGRAVITY]
+    assert report["coverage"][Client.ANTIGRAVITY]["files"] == 1
+    assert report["coverage"]["hooks"]["events"] == 2
+    items = {(row["kind"], row["name"]): row for row in report["items"]}
+    assert items[(Kind.SKILL, "demo")]["calls"] == 1
+    assert items[(Kind.SKILL, "demo")]["hook_calls"] == 1
+    assert items[(Kind.MCP, "context7")]["calls"] == 1
+    assert items[(Kind.MCP, "context7")]["tool_calls"] == {"query-docs": 1}
+    assert items[(Kind.RULE, "proj/GEMINI.md")]["reads"] == 1
+
+
+def test_antigravity_scan_falls_back_to_compact_transcript(tmp_path: Path) -> None:
+    logs_dir = tmp_path / ".gemini/antigravity-cli/brain/conv-2/.system_generated/logs"
+    logs_dir.mkdir(parents=True)
+    line = json.dumps(
+        {
+            "step_index": 1,
+            "type": "PLANNER_RESPONSE",
+            "created_at": "2026-12-07T14:05:00Z",
+            "tool_calls": [
+                {"name": "read_file", "args": {"Path": json.dumps(str(tmp_path / ".agents/skills/demo/SKILL.md"))}},
+            ],
+        }
+    )
+    (logs_dir / "transcript.jsonl").write_text(line + "\n", encoding="utf-8")
+    report = collect(tmp_path, (Client.ANTIGRAVITY,))
+    items = {(row["kind"], row["name"]): row for row in report["items"]}
+    assert report["coverage"][Client.ANTIGRAVITY]["files"] == 1
+    assert items[(Kind.SKILL, "demo")]["calls"] == 1
+    assert items[(Kind.SKILL, "demo")]["calls_by_client"] == {Client.ANTIGRAVITY: 1}
+
+
+def test_print_rich_antigravity_output(capsys: pytest.CaptureFixture[str]) -> None:
+    row = _make_rich_row(Kind.SKILL, "demo")
+    row["calls"] = 2
+    row["calls_by_client"][Client.ANTIGRAVITY] = 2
+    row["last_used"] = "2026-12-07T22:05:00+08:00"
+    report: dict = {
+        "clients": [Client.ANTIGRAVITY],
+        "items": [row],
+        "coverage": {
+            Client.ANTIGRAVITY: {
+                "files": 1,
+                "invalid_lines": 0,
+                "unreadable_files": 0,
+                "first": "2026-12-07T22:00:00+08:00",
+                "last": "2026-12-07T22:05:00+08:00",
+            }
+        },
+        "missing_sources": [],
+        "limitations": [],
+    }
+    print_rich(report)
+    out = capsys.readouterr().out
+    assert "Antigravity" in out
+    assert "demo" in out
