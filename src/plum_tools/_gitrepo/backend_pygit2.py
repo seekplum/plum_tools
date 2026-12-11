@@ -19,7 +19,7 @@ from pygit2.enums import FileStatus, ObjectType, ReferenceType, SortMode
 
 from plum_tools._gitrepo.constants import Status
 from plum_tools._gitrepo.models import GitScanError, Repository
-from plum_tools._gitrepo.repository import normalize_remote_url
+from plum_tools.utils.git import normalize_remote_url
 
 # 子模块 gitlink 的索引模式位。
 _GITLINK = 0o160000
