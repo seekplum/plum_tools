@@ -8,7 +8,7 @@ from pathlib import Path
 from rich.console import Console
 from rich.progress import BarColumn, Progress, TextColumn, TimeElapsedColumn
 
-from plum_tools._find_imports.reporting import _map_modules, _print_results
+from plum_tools._find_imports.reporting import _format_dependencies, _map_modules, _print_results
 from plum_tools._find_imports.scanner import FindMode, ImportScanReport, find_imports
 from plum_tools.utils.cli import cli_entry
 from plum_tools.utils.parser import add_compact_argument, add_extra_argument, get_base_parser
@@ -31,6 +31,8 @@ def main() -> None:
         "示例：\n"
         "  pfind_imports -p ./src\n"
         "  pfind_imports -p . -m all --json\n"
+        "  pfind_imports -p . --export requirements > requirements.txt\n"
+        "  pfind_imports -p . --export pyproject\n"
         "  pfind_imports -p . -i ./setup.py tests -e yaml=PyYAML -e PIL=pillow\n\n"
         "默认跳过 .venv、__pycache__ 目录和项目本地模块。"
     )
@@ -62,6 +64,13 @@ def main() -> None:
     parser.add_argument(
         "--json", dest="json_output", action="store_true", help="以 JSON 输出结果，默认使用表格；进度条写入标准错误"
     )
+    parser.add_argument(
+        "--export",
+        dest="export_format",
+        choices=["requirements", "pyproject"],
+        default=None,
+        help="仅导出第三方库包名：requirements 为 requirements.txt 格式，pyproject 为 pyproject.toml 的 dependencies 片段",
+    )
     add_extra_argument(parser)
     args = parser.parse_args()
     report = ImportScanReport()
@@ -88,6 +97,9 @@ def main() -> None:
             args.extra,
         )
     modules = sort_items(modules, args.sort, {name: itemgetter(name) for name in ("name", "package_name", "mode")})
+    if args.export_format in ("requirements", "pyproject"):
+        sys.stdout.write(_format_dependencies(modules, args.export_format))
+        return
     if args.json_output:
         json.dump(
             display_paths(

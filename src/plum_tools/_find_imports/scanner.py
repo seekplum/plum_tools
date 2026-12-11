@@ -43,6 +43,11 @@ class ImportScanReport:
     errors: list[dict[str, str]] = field(default_factory=list)
 
 
+def _local_module_name(path: Path) -> str:
+    """返回路径对应的可导入名：.py 文件去掉后缀，其余保持原名。"""
+    return path.stem if path.suffix == ".py" else path.name
+
+
 def calc_mode(name: str) -> t.Literal[FindMode.STD, FindMode.THIRD_PARTY]:
     """根据顶层导入名 name 返回标准库或第三方库分类。"""
     if name in STD_LIB_MODULE_NAMES:
@@ -136,14 +141,14 @@ def find_imports(
     exists = set()
     project_path = Path(os.path.abspath(Path(project_dir).expanduser()))
     try:
-        my_module_names = {path.name for path in project_path.iterdir()}
+        my_module_names = {_local_module_name(path) for path in project_path.iterdir()}
     except OSError as exc:
         report.errors.append({"path": str(project_path), "reason": str(exc)})
         return
     src_path = project_path / "src"
     try:
         if src_path.is_dir():
-            my_module_names.update(path.name for path in src_path.iterdir())
+            my_module_names.update(_local_module_name(path) for path in src_path.iterdir())
     except OSError as exc:
         report.errors.append({"path": str(src_path), "reason": str(exc)})
     files = _collect_python_files(project_path, ignore_paths, report, progress)

@@ -27,6 +27,15 @@ def _map_modules(modules: list[ModuleDict], extra: dict[str, str]) -> list[dict[
     ]
 
 
+def _format_dependencies(modules: list[dict[str, str]], export_format: str) -> str:
+    """将第三方库包名去重排序后，格式化为 requirements.txt 或 pyproject.toml 的依赖片段。"""
+    packages = sorted({m["package_name"] for m in modules if m["mode"] == FindMode.THIRD_PARTY}, key=str.lower)
+    if export_format == "requirements":
+        return "".join(f"{package}\n" for package in packages)
+    items = "".join(f'    "{package}",\n' for package in packages)
+    return f"dependencies = [\n{items}]\n"
+
+
 def _print_compact_modules(console: Console, modules: list[dict[str, str]]) -> None:
     console.print(Text("导入模块", style="bold"))
     for mode, label in ((FindMode.STD, "标准库"), (FindMode.THIRD_PARTY, "第三方库")):
