@@ -120,6 +120,15 @@ def main() -> None:  # pylint: disable=R0914
         help="是否删除目标端多余文件：0 保留，1 删除；默认读取项目 delete 配置，未配置时为 0",
     )
     parser.add_argument(
+        "--delete-excluded",
+        action="store",
+        required=False,
+        dest="delete_excluded",
+        type=int,
+        default=0,
+        help="是否同时删除目标端已被排除规则匹配的文件（rsync --delete-excluded）：0 保留，1 删除；默认 0",
+    )
+    parser.add_argument(
         "-e",
         "--exclude",
         action="store",
@@ -207,6 +216,7 @@ def main() -> None:  # pylint: disable=R0914
         exclude=exclude,
         include=include,
         dry_run=args.dry_run,
+        delete_excluded=bool(args.delete_excluded),
     )
 
 

@@ -41,6 +41,7 @@ class SyncFiles:  # pylint: disable=too-many-instance-attributes
         cli_exclude: list[str] | None = None,
         dry_run: bool = False,
         directory_root: str = "",
+        delete_excluded: bool = False,
     ):
         """文件上传功能
 
@@ -85,6 +86,9 @@ class SyncFiles:  # pylint: disable=too-many-instance-attributes
 
         :param cli_exclude 命令行传入的排除目录，--ignore-exclude 时仅保留此项
         :example cli_exclude ["node_modules"]
+
+        :param delete_excluded 是否同时删除目标端已被排除规则匹配的文件
+        :example delete_excluded False
         """
         self._hostname = hostname
         self._user = user
@@ -96,6 +100,7 @@ class SyncFiles:  # pylint: disable=too-many-instance-attributes
         self._include = set(include or [])
         self._cli_exclude = cli_exclude or []
         self._delete = delete
+        self._delete_excluded = delete_excluded
         self._is_download = is_download
         self._is_debug = is_debug
         self._dry_run = dry_run
@@ -138,6 +143,8 @@ class SyncFiles:  # pylint: disable=too-many-instance-attributes
             option.append(f'-e \'{ssh_cmd} -i {self._identity_file} -o "{known_host}" -o "{host_key}" -o "{timeout}"\'')
         if self._delete:
             option.append("--delete")
+        if self._delete_excluded:
+            option.append("--delete-excluded")
         exclude_items = self._cli_exclude if self._ignore_exclude else self._exclude
         exists = set()
         for item in exclude_items:
@@ -236,6 +243,7 @@ def sync_files(  # pylint: disable=too-many-arguments,too-many-positional-argume
     exclude: list[str] | None = None,
     include: list[str] | None = None,
     dry_run: bool = False,
+    delete_excluded: bool = False,
 ) -> None:
     """上传文件到服务器上
 
@@ -300,6 +308,7 @@ def sync_files(  # pylint: disable=too-many-arguments,too-many-positional-argume
                 "cli_exclude": exclude,
                 "include": include,
                 "dry_run": dry_run,
+                "delete_excluded": delete_excluded,
             }
         )
         for pro_conf in projects_conf:

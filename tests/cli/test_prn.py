@@ -31,6 +31,7 @@ def test_main_parses_dry_run(dry_run: bool) -> None:
         False,
         ignore_rsync_path=False,
         ignore_exclude=False,
+        delete_excluded=False,
         exclude=[],
         include=[],
         dry_run=dry_run,
@@ -94,6 +95,7 @@ def test_main_uses_localhost_when_servers_not_provided() -> None:
         dry_run=False,
         ignore_rsync_path=True,
         ignore_exclude=False,
+        delete_excluded=False,
         version=False,
         type="default",
     )
@@ -120,6 +122,7 @@ def test_main_uses_localhost_when_servers_not_provided() -> None:
         True,
         ignore_rsync_path=True,
         ignore_exclude=False,
+        delete_excluded=False,
         exclude=[],
         include=[],
         dry_run=False,
@@ -180,6 +183,7 @@ def test_main() -> None:
         dry_run=False,
         ignore_rsync_path=False,
         ignore_exclude=False,
+        delete_excluded=False,
         version=False,
     )
     mock_project_conf = mock.Mock()
@@ -287,6 +291,15 @@ def test_main() -> None:
                     help="是否删除目标端多余文件：0 保留，1 删除；默认读取项目 delete 配置，未配置时为 0",
                 ),
                 mock.call(
+                    "--delete-excluded",
+                    action="store",
+                    required=False,
+                    dest="delete_excluded",
+                    type=int,
+                    default=0,
+                    help="是否同时删除目标端已被排除规则匹配的文件（rsync --delete-excluded）：0 保留，1 删除；默认 0",
+                ),
+                mock.call(
                     "-e",
                     "--exclude",
                     action="store",
@@ -340,7 +353,7 @@ def test_main() -> None:
             ]
         )
         mock_parser.parse_args.assert_called_once_with()
-        assert mock_parser.add_argument.call_count == 16
+        assert mock_parser.add_argument.call_count == 17
         mock_project.assert_has_calls([mock.call(project, "", "", None, [], False) for project in ["test", "python"]])
         assert mock_project.call_count == 2
         mock_sync.assert_called_once_with(
@@ -354,6 +367,7 @@ def test_main() -> None:
             False,
             ignore_rsync_path=False,
             ignore_exclude=False,
+            delete_excluded=False,
             exclude=[],
             include=[],
             dry_run=False,
@@ -379,6 +393,7 @@ def test_main_with_ignore_rsync_path() -> None:
         dry_run=False,
         ignore_rsync_path=True,
         ignore_exclude=False,
+        delete_excluded=False,
         version=False,
         type="default",
     )
@@ -403,6 +418,7 @@ def test_main_with_ignore_rsync_path() -> None:
         False,
         ignore_rsync_path=True,
         ignore_exclude=False,
+        delete_excluded=False,
         exclude=[],
         include=[],
         dry_run=False,
@@ -433,6 +449,7 @@ def test_main_directory_target_skips_abspath() -> None:
         False,
         ignore_rsync_path=False,
         ignore_exclude=False,
+        delete_excluded=False,
         exclude=[],
         include=[],
         dry_run=True,

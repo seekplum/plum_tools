@@ -73,7 +73,7 @@ jobs:
         with:
           env_vars: OS,PYTHON
           fail_ci_if_error: true
-          file: ./coverage.xml
+          files: ./coverage.xml
           flags: unittests
           name: copier
           token: ${{ secrets.CODECOV_TOKEN }}
