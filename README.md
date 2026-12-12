@@ -39,6 +39,7 @@ uv sync
 | `pfind_imports` | 分析 Python 项目的导入依赖 |
 | `pclean` | 扫描缓存、构建产物和依赖，生成清理计划 |
 | `pmerge` | 按指定层级合并多个目录树到目标目录（先预览后执行） |
+| `pide_recent` | 批量替换 VS Code / Cursor / Claude / Codex / Antigravity 历史与配置路径（先预览后写入） |
 | `agent_usage_report` | 汇总本机 Agent 使用记录 |
 | `pssh` | 通过 IP 或 SSH 别名登录服务器 |
 | `prn` | 通过 rsync 同步项目文件 |
