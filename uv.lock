@@ -1278,6 +1278,7 @@ dependencies = [
     { name = "pynacl" },
     { name = "pyyaml" },
     { name = "rich" },
+    { name = "tomlkit" },
     { name = "trash-cli" },
 ]
 
@@ -1321,6 +1322,7 @@ requires-dist = [
     { name = "pynacl", specifier = ">=1.6.2" },
     { name = "pyyaml" },
     { name = "rich" },
+    { name = "tomlkit" },
     { name = "trash-cli" },
 ]
 provides-extras = ["pygit2"]

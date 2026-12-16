@@ -12,6 +12,7 @@ dependencies = [
   "paramiko",
   "pynacl>=1.6.2",
   "rich",
+  "tomlkit",
   "trash-cli",
 ]
 requires-python = ">=3.11,<3.15"
@@ -59,6 +60,7 @@ pclean = "plum_tools.cli.pclean:main"
 pforkcheck = "plum_tools.cli.pforkcheck:main"
 pmerge = "plum_tools.cli.pmerge:main"
 pide_recent = "plum_tools.cli.pide_recent:main"
+porder = "plum_tools.cli.porder:main"
 
 [project.urls]
 Homepage = "https://github.com/seekplum/plum_tools"
