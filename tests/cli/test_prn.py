@@ -90,6 +90,7 @@ def test_main_uses_localhost_when_servers_not_provided() -> None:
         remote=["/remote"],
         delete=None,
         exclude=[],
+        exclude_file=[],
         include=[],
         debug=True,
         dry_run=False,
@@ -143,6 +144,7 @@ def test_main_rejects_multiple_local_and_remote_paths() -> None:
         remote=["/remote1", "/remote2"],
         delete=None,
         exclude=[],
+        exclude_file=[],
         debug=False,
         dry_run=False,
         ignore_rsync_path=False,
@@ -178,6 +180,7 @@ def test_main() -> None:
         remote="",
         delete=None,
         exclude=[],
+        exclude_file=[],
         include=[],
         debug=False,
         dry_run=False,
@@ -310,6 +313,15 @@ def test_main() -> None:
                     help="追加 rsync 排除规则，按传输范围内的名称或相对路径匹配，多个规则用空格分隔；默认使用项目及全局配置",
                 ),
                 mock.call(
+                    "--exclude-file",
+                    action="store",
+                    nargs="+",
+                    required=False,
+                    dest="exclude_file",
+                    default=[],
+                    help="从文件读取 rsync 排除规则，每行一个，# 开头为注释，与 --exclude 合并；可指定多个文件",
+                ),
+                mock.call(
                     "--include",
                     action="store",
                     nargs="+",
@@ -353,7 +365,7 @@ def test_main() -> None:
             ]
         )
         mock_parser.parse_args.assert_called_once_with()
-        assert mock_parser.add_argument.call_count == 17
+        assert mock_parser.add_argument.call_count == 18
         mock_project.assert_has_calls([mock.call(project, "", "", None, [], False) for project in ["test", "python"]])
         assert mock_project.call_count == 2
         mock_sync.assert_called_once_with(
@@ -388,6 +400,7 @@ def test_main_with_ignore_rsync_path() -> None:
         remote="",
         delete=None,
         exclude=[],
+        exclude_file=[],
         include=[],
         debug=False,
         dry_run=False,

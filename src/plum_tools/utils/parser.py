@@ -2,6 +2,7 @@ import argparse
 import re
 import sys
 import typing as t
+from pathlib import Path
 
 from plum_tools._version import COMMIT_ID, RELEASE_DATE, VERSION
 from plum_tools.utils.printer import get_green
@@ -123,3 +124,17 @@ def add_extra_argument(parser: argparse.ArgumentParser) -> None:
 def add_compact_argument(parser: argparse.ArgumentParser) -> None:
     """为支持紧凑展示的命令注册 --compact，默认关闭。"""
     parser.add_argument("--compact", action="store_true", help="紧凑展示结果，减少占用行数，默认关闭")
+
+
+def read_values_from_files(paths: t.Sequence[str]) -> list[str]:
+    """按行读取一个或多个文本文件，返回去除首尾空白的非空行；# 开头的行视为注释。"""
+    values: list[str] = []
+    for path in paths:
+        try:
+            text = Path(path).expanduser().read_text(encoding="utf-8")
+        except OSError as exc:
+            raise ValueError(f"无法读取文件 {path}：{exc}") from exc
+        values.extend(
+            line for line in (row.strip() for row in text.splitlines()) if line and not line.startswith("#")
+        )
+    return values

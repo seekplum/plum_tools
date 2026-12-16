@@ -21,7 +21,7 @@ from plum_tools._cleanup.constants import (
     Tool,
 )
 from plum_tools._cleanup.filesystem import directory_fd, display
-from plum_tools.utils.parser import get_base_parser
+from plum_tools.utils.parser import get_base_parser, read_values_from_files
 from plum_tools.utils.sorting import add_sort_argument
 
 # 帮助文字集中说明默认扫描范围、重建条件和原生工具限制。
@@ -93,6 +93,7 @@ def _build_parser() -> argparse.ArgumentParser:
         root=None,
         category=None,
         exclude=[],
+        exclude_file=[],
         include_generated=[],
         older_than=None,
         fast_deps=False,
@@ -192,6 +193,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         args.save_plan = args.save_plan or PlanFile.DEFAULT
     _resolve_categories(args, parser)
     _validate_options(args, parser)
+    if args.command == Command.SCAN and args.exclude_file:
+        args.exclude = [*args.exclude, *read_values_from_files(args.exclude_file)]
     if args.command == Command.PRUNE:
         args.roots = []
         return args
@@ -221,6 +224,13 @@ def _add_scan_arguments(scan: argparse.ArgumentParser) -> None:
         default=[],
         metavar="规则",
         help="排除文件或目录子树，支持名称、绝对路径、~ 和相对各扫描根目录的路径及通配符；多个规则用空格分隔",
+    )
+    scan.add_argument(
+        "--exclude-file",
+        nargs="+",
+        default=[],
+        metavar="文件",
+        help="从文件读取排除规则，每行一个，# 开头为注释，与 --exclude 合并；可指定多个文件",
     )
     scan.add_argument(
         "--include-generated",

@@ -10,7 +10,7 @@ from plum_tools._gitrepo.cli import add_scan_parser
 from plum_tools._gitrepo.models import GitScanError
 from plum_tools._gitrepo.scanner import scan_projects
 from plum_tools.utils.cli import cli_entry
-from plum_tools.utils.parser import get_base_parser
+from plum_tools.utils.parser import get_base_parser, read_values_from_files
 
 
 @cli_entry
@@ -27,8 +27,9 @@ def main() -> None:
     if args.ignore_status:
         display_options["ignored_statuses"] = tuple(dict.fromkeys(args.ignore_status))
     try:
+        excludes = tuple(dict.fromkeys((*args.exclude, *read_values_from_files(args.exclude_file))))
         backend = resolve_backend(args.backend)
-    except GitScanError as exc:
+    except (GitScanError, ValueError) as exc:
         Console(stderr=True).print(Text(f"读取失败：{exc}", style="red"))
         raise SystemExit(1) from exc
     scan_projects(
@@ -36,7 +37,7 @@ def main() -> None:
         args.group_by,
         tuple(dict.fromkeys(args.status or ("all",))),
         args.fetch,
-        tuple(args.exclude),
+        excludes,
         stash=args.stash,
         host_filter=args.host_filter,
         json_output=args.json_output,

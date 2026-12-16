@@ -84,6 +84,13 @@ def add_scan_parser(parser: argparse.ArgumentParser) -> None:
         help="按目录名或具体路径排除整个子树，路径支持绝对路径、相对当前目录的路径及 ~；默认无额外排除",
     )
     scan.add_argument(
+        "--exclude-file",
+        nargs="+",
+        default=[],
+        metavar="文件",
+        help="从文件读取排除规则，每行一个，# 开头为注释，与 --exclude 合并；可指定多个文件",
+    )
+    scan.add_argument(
         "-d",
         "--detail",
         action="store_true",

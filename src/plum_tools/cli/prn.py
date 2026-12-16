@@ -5,7 +5,7 @@ from plum_tools._prn.paths import is_directory_target
 from plum_tools._prn.sync import sync_files
 from plum_tools.utils.cli import cli_entry
 from plum_tools.utils.constants import LOCAL_HOST
-from plum_tools.utils.parser import get_base_parser
+from plum_tools.utils.parser import get_base_parser, read_values_from_files
 from plum_tools.utils.printer import print_error
 
 
@@ -139,6 +139,15 @@ def main() -> None:  # pylint: disable=R0914
         help="追加 rsync 排除规则，按传输范围内的名称或相对路径匹配，多个规则用空格分隔；默认使用项目及全局配置",
     )
     parser.add_argument(
+        "--exclude-file",
+        action="store",
+        nargs="+",
+        required=False,
+        dest="exclude_file",
+        default=[],
+        help="从文件读取 rsync 排除规则，每行一个，# 开头为注释，与 --exclude 合并；可指定多个文件",
+    )
+    parser.add_argument(
         "--include",
         action="store",
         nargs="+",
@@ -185,7 +194,12 @@ def main() -> None:  # pylint: disable=R0914
     if not host_list:
         host_list = [LOCAL_HOST]
 
-    src, dest, delete, exclude = args.local, args.remote, args.delete, args.exclude
+    src, dest, delete = args.local, args.remote, args.delete
+    try:
+        exclude = [*args.exclude, *read_values_from_files(args.exclude_file)]
+    except ValueError as exc:
+        print_error(str(exc))
+        return
     if len(src) > 1 and len(dest) > 1:
         print_error("本地路径和目标路径不能同时传入多个值")
         return

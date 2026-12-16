@@ -9,7 +9,7 @@ from plum_tools._compare.history import compare_heads
 from plum_tools._compare.models import CompareExitCode, CompareResult, ShowMode
 from plum_tools._compare.reporting import _print_json_report, print_report
 from plum_tools.utils.cli import cli_entry
-from plum_tools.utils.parser import add_compact_argument, get_base_parser
+from plum_tools.utils.parser import add_compact_argument, get_base_parser, read_values_from_files
 from plum_tools.utils.printer import display_path_text
 from plum_tools.utils.sorting import add_sort_argument, sort_items
 
@@ -47,7 +47,8 @@ def main() -> None:
         "  pcompare ./old ./new --include-name .venv .ruff_cache\n"
         "  pcompare ./old ./new -L 3 --no-default-excludes\n\n"
         "比较多个 Git 仓库根目录时，显示 HEAD 提交时间、最新标记及各输入之间的提交关系。\n"
-        "待比较路径放在 --exclude-name、--exclude-path、--include-name 和 --sort 等列表型选项之前。\n"
+        "待比较路径放在 --exclude-name、--exclude-path、--exclude-name-file、--exclude-path-file、"
+        "--include-name 和 --sort 等列表型选项之前。\n"
         "目录递归比较，文件按内容比较，符号链接仅比较链接目标。\n"
         "远端路径使用 [user@]host:path，支持 SSH 别名；远端需要 Python 3.9+。\n"
         "退出码：" + "，".join(f"{code} {code.desc}" for code in CompareExitCode) + "。"
@@ -91,6 +92,20 @@ def main() -> None:
         help="按根目录内相对路径排除，支持通配符（** 跨层）或 re: 正则完整匹配，多个规则用空格分隔",
     )
     parser.add_argument(
+        "--exclude-name-file",
+        nargs="+",
+        default=[],
+        metavar="文件",
+        help="从文件读取按名称排除规则，每行一个，# 开头为注释，与 --exclude-name 合并；可指定多个文件",
+    )
+    parser.add_argument(
+        "--exclude-path-file",
+        nargs="+",
+        default=[],
+        metavar="文件",
+        help="从文件读取按相对路径排除规则，每行一个，# 开头为注释，与 --exclude-path 合并；可指定多个文件",
+    )
+    parser.add_argument(
         "--include-name",
         "--include",
         dest="include_name",
@@ -113,11 +128,13 @@ def main() -> None:
     max_depth = args.max_depth if args.max_depth is not None else (2 if args.quick else None)
     console = Console(stderr=args.json_output)
     try:
+        exclude_names = [*args.exclude_name, *read_values_from_files(args.exclude_name_file)]
+        exclude_paths = [*args.exclude_path, *read_values_from_files(args.exclude_path_file)]
         with console.status("正在扫描并比较…", spinner="dots"):
             comparisons = compare_paths(
                 args.paths,
-                exclude_names=args.exclude_name,
-                exclude_paths=args.exclude_path,
+                exclude_names=exclude_names,
+                exclude_paths=exclude_paths,
                 default_excludes=args.default_excludes,
                 include_names=args.include_name,
                 max_depth=max_depth,
@@ -140,8 +157,8 @@ def main() -> None:
                 args.paths,
                 comparisons,
                 {
-                    "exclude_names": args.exclude_name,
-                    "exclude_paths": args.exclude_path,
+                    "exclude_names": exclude_names,
+                    "exclude_paths": exclude_paths,
                     "default_excludes": args.default_excludes,
                     "include_names": args.include_name,
                     "max_depth": max_depth,
