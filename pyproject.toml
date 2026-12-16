@@ -8,6 +8,7 @@ dynamic = ["version"]
 description = "linux下常用的工具包"
 license = { text = "MIT" }
 dependencies = [
+  "prompt-toolkit>=3.0",
   "pyyaml",
   "paramiko",
   "pynacl>=1.6.2",
@@ -61,6 +62,7 @@ pforkcheck = "plum_tools.cli.pforkcheck:main"
 pmerge = "plum_tools.cli.pmerge:main"
 pide_recent = "plum_tools.cli.pide_recent:main"
 porder = "plum_tools.cli.porder:main"
+pmeta = "plum_tools.cli.pmeta:main"
 
 [project.urls]
 Homepage = "https://github.com/seekplum/plum_tools"

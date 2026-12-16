@@ -1,5 +1,5 @@
 version = 1
-revision = 3
+revision = 5
 requires-python = ">=3.11, <3.15"
 resolution-markers = [
     "python_full_version >= '3.12'",
@@ -708,7 +708,7 @@ resolution-markers = [
     "python_full_version < '3.12'",
 ]
 dependencies = [
-    { name = "wrapt", marker = "python_full_version < '3.12'" },
+    { name = "wrapt" },
 ]
 sdist = { url = "https://mirrors.aliyun.com/pypi/packages/49/85/12f0a49a7c4ffb70572b6c2ef13c90c88fd190debda93b23f026b25f9634/deprecated-1.3.1.tar.gz", hash = "sha256:b1b50e0ff0c1fddaa5708a2c6b0a6588bb09b892825ab2b214ac9ea9d92a5223" }
 wheels = [
@@ -723,7 +723,7 @@ resolution-markers = [
     "python_full_version >= '3.12'",
 ]
 dependencies = [
-    { name = "wrapt", marker = "python_full_version >= '3.12'" },
+    { name = "wrapt" },
 ]
 sdist = { url = "https://mirrors.aliyun.com/pypi/packages/61/46/f6958cdfa8a801fc845e981a8a958dba2e74a386b026a8fd5cae58423f1f/deprecated-3.0.1.tar.gz", hash = "sha256:2f5a9fecc9961e26462846cf1e57f73a612b1d0b79c27dceeed8de647beadcee" }
 wheels = [
@@ -1275,6 +1275,7 @@ name = "plum-tools"
 source = { editable = "." }
 dependencies = [
     { name = "paramiko" },
+    { name = "prompt-toolkit" },
     { name = "pynacl" },
     { name = "pyyaml" },
     { name = "rich" },
@@ -1318,6 +1319,7 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "paramiko" },
+    { name = "prompt-toolkit", specifier = ">=3.0" },
     { name = "pygit2", marker = "extra == 'pygit2'", specifier = ">=1.19" },
     { name = "pynacl", specifier = ">=1.6.2" },
     { name = "pyyaml" },
