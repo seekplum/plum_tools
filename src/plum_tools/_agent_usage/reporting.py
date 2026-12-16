@@ -96,14 +96,14 @@ def print_rich_coverage(console: Console, report: dict) -> None:
                 console.print(f"  时间（北京）: {display_time(stats['first'])} 至 {display_time(stats['last'])}")
             else:
                 console.print("Hook: 尚无本地数据库")
-        elif client == Client.OPENCODE:
+        elif client in (Client.OPENCODE, Client.DEVIN):
             if stats["exists"]:
-                console.print(f"OpenCode: {stats['events']} 个工具事件 · 坏行 {stats['invalid_rows']}")
+                console.print(f"{client.desc}: {stats['events']} 个工具事件 · 坏行 {stats['invalid_rows']}")
                 console.print(f"  时间（北京）: {display_time(stats['first'])} 至 {display_time(stats['last'])}")
                 if stats["error"]:
                     console.print(f"  读取失败: {stats['error']}", style="yellow")
             else:
-                console.print("OpenCode: 尚无本地数据库")
+                console.print(f"{client.desc}: 尚无本地数据库")
         else:
             console.print(
                 f"{client.desc}：{stats['files']} 个日志 · 无效行 {stats['invalid_lines']} · "

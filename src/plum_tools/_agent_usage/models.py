@@ -17,6 +17,7 @@ class Client(DocStrEnum):
     CODEX = "codex", "Codex"
     OPENCODE = "opencode", "OpenCode"
     ANTIGRAVITY = "antigravity", "Antigravity"
+    DEVIN = "devin", "Devin"
 
 
 class Kind(StrEnum):
@@ -46,13 +47,14 @@ class ReportMode(StrEnum):
 # 支持的客户端及默认选择。
 CLIENTS = tuple(client for client in Client if client != Client.ALL)
 # 默认统计 Claude 和 Codex。
-DEFAULT_CLIENTS = (Client.CLAUDE, Client.CODEX, Client.ANTIGRAVITY)
+DEFAULT_CLIENTS = (Client.CLAUDE, Client.CODEX, Client.ANTIGRAVITY, Client.DEVIN)
 # 各客户端独有的技能目录。
 SKILL_DIRS = {
     Client.CLAUDE: ".claude/skills",
     Client.CODEX: ".codex/skills",
     Client.OPENCODE: ".config/opencode/skills",
     Client.ANTIGRAVITY: ".gemini/config/skills",
+    Client.DEVIN: ".config/devin/skills",
 }
 # 各客户端的会话日志目录。
 LOG_DIRS = {
@@ -68,6 +70,8 @@ LOG_DIRS = {
 HOOK_DB = ".local/state/agent-usage/usage.sqlite3"
 # OpenCode 的工具调用保存在本机 SQLite 数据库中。
 OPENCODE_DB = ".local/share/opencode/opencode.db"
+# Devin CLI 的会话与工具调用保存在本机 SQLite 数据库中。
+DEVIN_DB = ".local/share/devin/cli/sessions.db"
 # 只把明确的技能文件路径当作 Codex 技能读取的弱信号。
 SKILL_READ = re.compile(r"(?:^|/)skills/([A-Za-z0-9._-]+)/SKILL\.md\b")
 # 匹配 Antigravity 显式读取 SKILL.md 的完整路径。
@@ -77,15 +81,17 @@ RULE_ROOTS = {
     Client.CLAUDE: ".claude/rules",
     Client.CODEX: ".codex/rules",
     Client.ANTIGRAVITY: ".gemini/config/rules",
+    Client.DEVIN: ".devin/rules",
 }
 RULE_FILES = {
     Client.CLAUDE: (".claude/CLAUDE.md",),
     Client.CODEX: (".codex/AGENTS.md",),
     Client.OPENCODE: (".config/opencode/AGENTS.md",),
     Client.ANTIGRAVITY: (".gemini/GEMINI.md", ".gemini/config/AGENTS.md", ".gemini/config/GEMINI.md"),
+    Client.DEVIN: (".config/devin/AGENTS.md", ".config/devin/AGENTS.local.md", ".devin/global_rules.md"),
 }
 # 项目级规则仅在工具明确读取时纳入统计，不遍历整个用户目录。
-RULE_BASENAMES = ("AGENTS.md", "CLAUDE.md", "GEMINI.md")
+RULE_BASENAMES = ("AGENTS.md", "AGENTS.local.md", "CLAUDE.md", "GEMINI.md")
 # 报告统一使用北京时间，底层日志仍保留 UTC。
 BEIJING_TIMEZONE = timezone(timedelta(hours=8))
 

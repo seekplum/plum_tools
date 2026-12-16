@@ -604,7 +604,7 @@ def test_scan_opencode_sqlite_error(tmp_path: Path) -> None:
 
 def test_collect_default_clients(tmp_path: Path) -> None:
     report = collect(tmp_path)
-    assert report["clients"] == [Client.CLAUDE, Client.CODEX, Client.ANTIGRAVITY]
+    assert report["clients"] == [Client.CLAUDE, Client.CODEX, Client.ANTIGRAVITY, Client.DEVIN]
     assert "limitations" in report
     assert "items" in report
 

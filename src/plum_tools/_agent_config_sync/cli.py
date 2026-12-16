@@ -245,7 +245,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     parser = get_base_parser()
     parser.prog = "agent_config_sync"
-    parser.description = "统一管理与同步多 Agent（Claude/Codex/Gemini/OpenCode/Copilot）权限与 MCP 配置。"
+    parser.description = "统一管理与同步多 Agent（Claude/Codex/Gemini/OpenCode/Copilot/Devin）权限与 MCP 配置。"
     parser.add_argument("--root", default=str(default_root), help="chezmoi 源目录路径（chezmoi 模式使用）")
     parser.add_argument("--config", default=str(default_config), help="统一配置文件路径")
     parser.add_argument("--mode", choices=("chezmoi", "direct"), default="chezmoi", help=_MODE_HELP)

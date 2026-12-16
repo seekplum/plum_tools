@@ -63,6 +63,8 @@ def _match_shared_dir_to_app(folder_name: str, app: AppName) -> bool:
         return "cursor" in lowered
     if app == AppName.VSCODE:
         return "code" in lowered and "insiders" not in lowered and "cursor" not in lowered
+    if app == AppName.DEVIN:
+        return "devin" in lowered
     return False
 
 

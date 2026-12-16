@@ -80,6 +80,7 @@ SKIP_DIR_NAMES: frozenset[str] = frozenset(
         "CachedData",
         "GPUCache",
         "sandbox",
+        "_versions",
     }
 )
 
@@ -106,6 +107,7 @@ class AppName(DocStrEnum):
     VSCODE = "vscode", "VS Code"
     VSCODE_INSIDERS = "vscode-insiders", "VS Code Insiders"
     CURSOR = "cursor", "Cursor"
+    DEVIN = "devin", "Devin"
     CLAUDE = "claude", "Claude Code"
     CODEX = "codex", "Codex"
     ANTIGRAVITY = "antigravity", "Antigravity"
@@ -154,6 +156,15 @@ IDE_SPECS: dict[AppName, AppSpec] = {
         macos_process_pattern="Cursor.app/Contents/MacOS/Cursor",
         linux_process_pattern="/cursor",
     ),
+    AppName.DEVIN: AppSpec(
+        name=AppName.DEVIN,
+        display_name="Devin",
+        data_dir_name="Devin",
+        shared_dir_names=("Devin", "Devin - Shared"),
+        home_dot_dirs=(".devin-shared", ".devin"),
+        macos_process_pattern="Devin.app/Contents/MacOS/Devin",
+        linux_process_pattern="/devin",
+    ),
 }
 
 # 保留旧别名以兼容外部引用。
@@ -163,10 +174,11 @@ CONCRETE_APPS: tuple[AppName, ...] = (
     AppName.VSCODE,
     AppName.VSCODE_INSIDERS,
     AppName.CURSOR,
+    AppName.DEVIN,
     AppName.CLAUDE,
     AppName.CODEX,
     AppName.ANTIGRAVITY,
     AppName.ATUIN,
 )
 
-AGENT_APPS: frozenset[AppName] = frozenset({AppName.CLAUDE, AppName.CODEX, AppName.ANTIGRAVITY})
+AGENT_APPS: frozenset[AppName] = frozenset({AppName.DEVIN, AppName.CLAUDE, AppName.CODEX, AppName.ANTIGRAVITY})

@@ -111,7 +111,7 @@ def discover_agent_targets(
     *,
     home_dir: Path | None = None,
 ) -> list[tuple[AppName, str, Path]]:
-    """发现 Claude / Codex / Antigravity 的待处理文本、SQLite 与目录目标。"""
+    """发现 Claude / Codex / Antigravity / Devin 的待处理文本、SQLite 与目录目标。"""
     home = home_dir or Path.home()
     targets: list[tuple[AppName, str, Path]] = []
     claude_dirs: list[tuple[AppName, str, Path]] = []
@@ -131,6 +131,11 @@ def discover_agent_targets(
             targets.extend(
                 (app, kind, path) for kind, path in _walk_directory_targets(home / ".gemini", include_sqlite=False)
             )
+        elif app == AppName.DEVIN:
+            for relative in (".config/devin", ".devin", ".local/share/devin"):
+                targets.extend(
+                    (app, kind, path) for kind, path in _walk_directory_targets(home / relative, include_sqlite=True)
+                )
 
     # Claude 项目目录重命名放在文本文件之后，确保先改内容再改父目录名。
     targets.extend(claude_dirs)

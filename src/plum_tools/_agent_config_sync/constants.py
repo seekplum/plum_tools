@@ -12,6 +12,7 @@ class AgentName(DocStrEnum):
     OPENCODE = "opencode", "OpenCode"
     VSCODE_COPILOT = "vscode_copilot", "VS Code GitHub Copilot"
     COPILOT_CLI = "copilot_cli", "GitHub Copilot CLI"
+    DEVIN = "devin", "Devin CLI"
 
 
 class AgentConfigTarget(DocStrEnum):
@@ -42,3 +43,6 @@ class AgentConfigTarget(DocStrEnum):
 
     COPILOT_CLI_MCP = ".copilot/mcp-config.json", "GitHub Copilot CLI MCP 服务配置"
     COPILOT_CLI_SETTINGS = ".copilot/settings.json", "GitHub Copilot CLI URL 白名单配置"
+
+    DEVIN_CONFIG = ".config/devin/config.json", "Devin CLI 权限配置"
+    DEVIN_MCP_CONFIG = ".config/devin/mcp_config.json", "Devin CLI MCP 服务配置"

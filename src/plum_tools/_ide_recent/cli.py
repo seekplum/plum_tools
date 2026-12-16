@@ -26,9 +26,9 @@ HELP_EPILOG = f"""示例:
   必须先运行 scan 扫描预览并保存计划文件（默认当前目录 {DEFAULT_PLAN_FILENAME}），再运行 run 执行。
   show 直接读取已有计划秒级预览；run 仅处理计划中已命中的目标，无需二次全盘扫描。
   --map 与 --app 均支持用空格一次传入多个值。
-  IDE（vscode / vscode-insiders / cursor）：自动处理 sharedStorage、globalStorage（含信任列表）、
+  IDE（vscode / vscode-insiders / cursor / devin）：自动处理 sharedStorage、globalStorage（含信任列表）、
   storage.json 以及单文件夹工作区哈希目录（workspaceStorage/<hash>）迁移。
-  AI 工具（claude / codex / antigravity）：自动扫描非二进制 UTF-8 文本文件（自动避开 .pb、
+  AI 工具（claude / codex / antigravity / devin）：自动扫描非二进制 UTF-8 文本文件（自动避开 .pb、
   图片、压缩包、软链接与备份文件），按路径边界替换并校验 JSON/TOML 语法；同时支持 Codex SQLite
   文本列更新与 Claude Code ~/.claude/projects/<encoded-path> 目录重命名。
   Shell 历史（atuin）：自动替换 ~/.local/share/atuin/history.db 中 history 表的 cwd 与 command
@@ -119,7 +119,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser = get_base_parser()
     parser.prog = "pide_recent"
     parser.description = (
-        "批量替换 VS Code / Cursor / Claude / Codex / Antigravity / Atuin 历史与配置中的迁移路径，"
+        "批量替换 VS Code / Cursor / Devin / Claude / Codex / Antigravity / Atuin 历史与配置中的迁移路径，"
         "先 scan 保存计划再 show/run。"
     )
     parser.epilog = HELP_EPILOG

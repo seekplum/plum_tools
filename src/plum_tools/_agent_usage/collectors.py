@@ -14,6 +14,7 @@ from plum_tools._agent_usage.events import (
     antigravity_event,
     claude_event,
     codex_event,
+    devin_calls,
     iter_events,
     normalize_call,
     opencode_call,
@@ -21,6 +22,7 @@ from plum_tools._agent_usage.events import (
 from plum_tools._agent_usage.inventory import inventory, opencode_mcp_names, rule_name
 from plum_tools._agent_usage.models import (
     DEFAULT_CLIENTS,
+    DEVIN_DB,
     HOOK_DB,
     LOG_DIRS,
     OPENCODE_DB,
@@ -57,7 +59,7 @@ def count_call(  # pylint: disable=too-many-arguments,too-many-positional-argume
         return
     row["calls"] += 1
     row["calls_by_client"][client] = row["calls_by_client"].get(client, 0) + 1
-    if evidence == "codex_skill_file_reference":
+    if evidence in ("codex_skill_file_reference", "devin_skill_file_reference"):
         row["inferred_calls"] += 1
     if kind == Kind.MCP and tool:
         row["tool_calls"][tool] = row["tool_calls"].get(tool, 0) + 1
@@ -271,6 +273,65 @@ def scan_opencode(home: Path, records: dict, seen_calls: set) -> dict:
     return stats
 
 
+# pylint: disable=too-many-locals
+def scan_devin(home: Path, records: dict, seen_calls: set) -> dict:  # noqa: C901
+    """只读扫描 Devin CLI 会话库 message_nodes 中的 assistant 工具调用。"""
+    database = home / DEVIN_DB
+    stats: dict[str, Any] = {
+        "exists": database.is_file(),
+        "events": 0,
+        "invalid_rows": 0,
+        "error": None,
+        "first": None,
+        "last": None,
+    }
+    if not stats["exists"]:
+        return stats
+    try:
+        with closing(sqlite3.connect(database.as_uri() + "?mode=ro", uri=True)) as connection:
+            connection.execute("PRAGMA query_only=ON")
+            rows = connection.execute("SELECT session_id, created_at, chat_message FROM message_nodes")
+            for session_id, created_at, raw in rows:
+                try:
+                    message = json.loads(raw)
+                except ValueError:
+                    stats["invalid_rows"] += 1
+                    continue
+                if not isinstance(message, dict) or message.get("role") != "assistant":
+                    continue
+                tool_calls = message.get("tool_calls")
+                if not isinstance(tool_calls, list) or not tool_calls:
+                    continue
+                try:
+                    when = (
+                        datetime.fromtimestamp(created_at, timezone.utc)
+                        .isoformat(timespec="seconds")
+                        .replace("+00:00", "Z")
+                    )
+                except (TypeError, ValueError, OverflowError):
+                    when = None
+                stats["first"] = earlier(stats["first"], when)
+                stats["last"] = later(stats["last"], when)
+                for item in tool_calls:
+                    if not isinstance(item, dict):
+                        continue
+                    for (kind, target, call_id, tool), evidence in devin_calls(
+                        home, item.get("name"), item.get("arguments"), item.get("id")
+                    ):
+                        if not isinstance(target, str) or not target:
+                            continue
+                        stats["events"] += 1
+                        key = (
+                            (Client.DEVIN, call_id)
+                            if isinstance(call_id, str) and call_id
+                            else (Client.DEVIN, session_id, str(created_at), kind, target)
+                        )
+                        count_call(records, seen_calls, key, kind, target, Client.DEVIN, when, evidence, tool)
+    except (OSError, sqlite3.Error) as error:
+        stats["error"] = type(error).__name__
+    return stats
+
+
 def collect(home: Path, clients: tuple[Client, ...] = DEFAULT_CLIENTS) -> dict:
     """收集清单、调用记录及日志覆盖说明。"""
     records: dict = {}
@@ -284,6 +345,8 @@ def collect(home: Path, clients: tuple[Client, ...] = DEFAULT_CLIENTS) -> dict:
         coverage["hooks"] = hook_coverage
     if Client.OPENCODE in clients:
         coverage[Client.OPENCODE] = scan_opencode(home, records, seen_calls)
+    if Client.DEVIN in clients:
+        coverage[Client.DEVIN] = scan_devin(home, records, seen_calls)
     limitations = ["0 次表示现存日志中未观察到明确调用，不代表从未使用或可以删除。"]
     if Client.CLAUDE in clients:
         limitations.append("Claude 的归因会话数不是调用次数；斜杠命令展开与工具调用分别计数。")
@@ -293,6 +356,8 @@ def collect(home: Path, clients: tuple[Client, ...] = DEFAULT_CLIENTS) -> dict:
         limitations.append("OpenCode 配置不可读时，MCP 名称按工具前缀推断。")
     if Client.ANTIGRAVITY in clients:
         limitations.append("Antigravity 技能按读取 SKILL.md 统计；未启用 Hook 时仅覆盖现存会话 transcript。")
+    if Client.DEVIN in clients:
+        limitations.append("Devin 仅统计 CLI 会话库中的明确工具调用；exec 内 SKILL.md 路径为推断信号。")
     limitations.append("规则只统计所选客户端明确读取的文件；自动注入和 Codex 规则触发没有逐条事件。")
     return {
         "clients": list(clients),

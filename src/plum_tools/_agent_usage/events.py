@@ -151,6 +151,43 @@ def opencode_call(
     return (Kind.MCP, *mcp) if mcp else None
 
 
+def devin_calls(
+    home: Path, name: object, tool_input: object, call_id: object
+) -> list[tuple[tuple[Kind, Any, Any, str | None], str]]:
+    """将 Devin CLI 工具调用映射为技能、MCP 或规则读取，返回调用与证据类型。"""
+    if not isinstance(name, str) or not name:
+        return []
+    args = tool_input if isinstance(tool_input, dict) else {}
+    if name == "skill":
+        skill = args.get("skill")
+        return [((Kind.SKILL, skill, call_id, None), "devin_tool_call")] if isinstance(skill, str) and skill else []
+    if name == "read":
+        target = rule_name(home, args.get("file_path"))
+        return [((Kind.RULE, target, call_id, None), "devin_tool_call")] if target else []
+    if name == "exec":
+        command = args.get("command")
+        if not isinstance(command, str):
+            return []
+        normalized = command.replace("\\/", "/")
+        calls: list[tuple[tuple[Kind, Any, Any, str | None], str]] = []
+        for match in SKILL_READ.finditer(normalized):
+            skill = match.group(1)
+            if skill == ".system" or "/.system/" in normalized:
+                continue
+            call_key = f"{call_id}:{skill}" if isinstance(call_id, str) and call_id else None
+            calls.append(((Kind.SKILL, skill, call_key, None), "devin_skill_file_reference"))
+        return calls
+    if name == "mcp_call_tool":
+        server, tool = args.get("server_name"), args.get("tool_name")
+        if isinstance(server, str) and server and isinstance(tool, str) and tool:
+            return [((Kind.MCP, server, call_id, tool), "devin_tool_call")]
+        return []
+    if name.startswith("mcp__") and "__" in name[5:]:
+        server, tool = name[5:].split("__", 1)
+        return [((Kind.MCP, server, call_id, tool), "devin_tool_call")]
+    return []
+
+
 def _antigravity_arg_text(args: dict, *keys: str) -> str | None:
     """提取 Antigravity 工具参数文本，兼容 compact transcript 中的 JSON 引号字符串。"""
     for key in keys:

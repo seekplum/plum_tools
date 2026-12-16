@@ -51,6 +51,24 @@ def antigravity_mcp_names(path: Path) -> set[str]:
     return set(servers) if isinstance(servers, dict) else set()
 
 
+def devin_mcp_names(home: Path) -> set[str]:
+    """读取 Devin 独立 mcp_config.json 与旧版 config.json 内嵌 mcpServers 的服务名称。"""
+    names: set[str] = set()
+    for relative in (".config/devin/mcp_config.json", ".config/devin/config.json"):
+        path = home / relative
+        if not path.is_file():
+            continue
+        try:
+            with path.open(encoding="utf-8") as stream:
+                config = json.load(stream)
+        except (OSError, ValueError):
+            continue
+        servers = config.get("mcpServers", {}) if isinstance(config, dict) else {}
+        if isinstance(servers, dict):
+            names.update(servers)
+    return names
+
+
 def _inventory_antigravity_mcp(home: Path, records: dict) -> list[str]:
     """读取 Antigravity 全局及插件 MCP 配置。"""
     missing: list[str] = []
@@ -123,7 +141,21 @@ def _inventory_mcp(home: Path, records: dict, clients: tuple[Client, ...]) -> li
     if Client.ANTIGRAVITY in clients:
         missing.extend(_inventory_antigravity_mcp(home, records))
 
+    if Client.DEVIN in clients:
+        missing.extend(_inventory_devin_mcp(home, records))
+
     return missing
+
+
+def _inventory_devin_mcp(home: Path, records: dict) -> list[str]:
+    """读取 Devin 独立与旧版内嵌 MCP 配置。"""
+    if not any(
+        (home / relative).is_file() for relative in (".config/devin/mcp_config.json", ".config/devin/config.json")
+    ):
+        return [".config/devin/mcp_config.json"]
+    for name in devin_mcp_names(home):
+        record(records, Kind.MCP, name)["configured_clients"].append(Client.DEVIN)
+    return []
 
 
 def _inventory_rules(home: Path, records: dict, clients: tuple[Client, ...]) -> None:

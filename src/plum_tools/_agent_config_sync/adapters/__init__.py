@@ -3,6 +3,7 @@
 from plum_tools._agent_config_sync.adapters.claude import ClaudeAdapter
 from plum_tools._agent_config_sync.adapters.codex import CodexAdapter
 from plum_tools._agent_config_sync.adapters.copilot_cli import CopilotCLIAdapter
+from plum_tools._agent_config_sync.adapters.devin import DevinAdapter
 from plum_tools._agent_config_sync.adapters.gemini import GeminiAdapter
 from plum_tools._agent_config_sync.adapters.opencode import OpenCodeAdapter
 from plum_tools._agent_config_sync.adapters.vscode_copilot import VSCodeCopilotAdapter
@@ -17,5 +18,6 @@ ADAPTERS: dict[str, AgentAdapter] = {
         OpenCodeAdapter(),
         VSCodeCopilotAdapter(),
         CopilotCLIAdapter(),
+        DevinAdapter(),
     )
 }
