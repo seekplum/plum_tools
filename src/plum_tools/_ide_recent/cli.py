@@ -31,7 +31,9 @@ HELP_EPILOG = f"""示例:
   AI 工具（claude / codex / antigravity）：自动扫描非二进制 UTF-8 文本文件（自动避开 .pb、
   图片、压缩包、软链接与备份文件），按路径边界替换并校验 JSON/TOML 语法；同时支持 Codex SQLite
   文本列更新与 Claude Code ~/.claude/projects/<encoded-path> 目录重命名。
-  run 执行前默认检测目标 IDE 是否仍在运行（可用 --force 覆盖），交互确认需输入 {CONFIRM_WORD}（或 --yes）。
+  Shell 历史（atuin）：自动替换 ~/.local/share/atuin/history.db 中 history 表的 cwd 与 command
+  路径；若存在 Sync v2 records.db，备份后调用 atuin history init-store 重建本地 store 并输出远端同步指引。
+  run 执行前默认检测目标 IDE / Atuin daemon 是否仍在运行（可用 --force 覆盖），交互确认需输入 {CONFIRM_WORD}（或 --yes）。
   写入前默认生成一次性 {BACKUP_SUFFIX} 备份（可用 --no-backup 跳过）；全部完成后自动移除计划文件。
 """
 
@@ -53,7 +55,7 @@ def _add_scan_arguments(parser: argparse.ArgumentParser) -> None:
         nargs="+",
         choices=[str(item) for item in AppName],
         default=[str(AppName.VSCODE)],
-        help="目标应用（空格分隔，默认 vscode；all 表示全部 IDE 与 AI 工具）",
+        help="目标应用（空格分隔，默认 vscode；all 表示全部 IDE、AI 工具与 Atuin）",
     )
     parser.add_argument(
         "--skip-workspace-hash",
@@ -117,7 +119,8 @@ def build_parser() -> argparse.ArgumentParser:
     parser = get_base_parser()
     parser.prog = "pide_recent"
     parser.description = (
-        "批量替换 VS Code / Cursor / Claude / Codex / Antigravity 历史与配置中的迁移路径，先 scan 保存计划再 show/run。"
+        "批量替换 VS Code / Cursor / Claude / Codex / Antigravity / Atuin 历史与配置中的迁移路径，"
+        "先 scan 保存计划再 show/run。"
     )
     parser.epilog = HELP_EPILOG
 

@@ -107,6 +107,7 @@ class AppName(StrEnum):
     CLAUDE = "claude"
     CODEX = "codex"
     ANTIGRAVITY = "antigravity"
+    ATUIN = "atuin"
     ALL = "all"
 
 
@@ -163,6 +164,7 @@ APP_DISPLAY_NAMES: dict[AppName, str] = {
     AppName.CLAUDE: "Claude Code",
     AppName.CODEX: "Codex",
     AppName.ANTIGRAVITY: "Antigravity",
+    AppName.ATUIN: "Atuin",
 }
 
 CONCRETE_APPS: tuple[AppName, ...] = (
@@ -172,6 +174,7 @@ CONCRETE_APPS: tuple[AppName, ...] = (
     AppName.CLAUDE,
     AppName.CODEX,
     AppName.ANTIGRAVITY,
+    AppName.ATUIN,
 )
 
 AGENT_APPS: frozenset[AppName] = frozenset({AppName.CLAUDE, AppName.CODEX, AppName.ANTIGRAVITY})

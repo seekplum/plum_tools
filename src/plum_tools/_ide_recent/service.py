@@ -15,6 +15,11 @@ from plum_tools._ide_recent.agent_storage import (
     process_generic_sqlite_target,
     process_text_file_target,
 )
+from plum_tools._ide_recent.atuin_storage import (
+    discover_atuin_targets,
+    is_atuin_daemon_running,
+    process_atuin_history_target,
+)
 from plum_tools._ide_recent.constants import CONFIRM_WORD, AppName, Command, ExitCode
 from plum_tools._ide_recent.models import PathRule, RecentPlan, TargetResult
 from plum_tools._ide_recent.plans import load_plan, read_plan_file, resolve_plan_path, save_plan
@@ -73,6 +78,20 @@ def _scan_agent_targets(
     return results
 
 
+def _scan_atuin_targets(
+    apps: tuple[AppName, ...],
+    rules: tuple[PathRule, ...],
+    *,
+    home_dir: Path | None,
+) -> list[TargetResult]:
+    results: list[TargetResult] = []
+    for app, _kind, path in discover_atuin_targets(apps, home_dir=home_dir):
+        result = process_atuin_history_target(app, path, rules, apply=False, backup=False)
+        if result is not None:
+            results.append(result)
+    return results
+
+
 def _run_scan(
     args: argparse.Namespace,
     *,
@@ -91,6 +110,7 @@ def _run_scan(
         home_dir=home_dir,
     )
     results.extend(_scan_agent_targets(apps, rules, home_dir=home_dir))
+    results.extend(_scan_atuin_targets(apps, rules, home_dir=home_dir))
 
     plan = RecentPlan(
         apps=apps,
@@ -138,6 +158,7 @@ def _apply_single_target(
         "text_file": (Path.is_file, process_text_file_target),
         "agent_sqlite": (Path.is_file, process_generic_sqlite_target),
         "claude_dir": (Path.is_dir, process_claude_project_dir_target),
+        "atuin_history": (Path.is_file, process_atuin_history_target),
     }
     entry = handlers.get(target.target_type)
     if entry is None:
@@ -200,11 +221,14 @@ def _run_execute(args: argparse.Namespace, *, home_dir: Path | None) -> int:
 
     if not args.force:
         running = detect_running_apps(plan.apps)
-        if running:
-            names = "、".join(spec.display_name for spec in running)
+        running_names = [spec.display_name for spec in running]
+        if AppName.ATUIN in plan.apps and is_atuin_daemon_running():
+            running_names.append("Atuin daemon")
+        if running_names:
+            names = "、".join(running_names)
             error_console.print(
-                f"[{ReportStyle.ERROR}]已停止: 检测到 {names} 仍在运行，请先完全退出编辑器（Cmd + Q）"
-                f"后再执行 run，或使用 --force 强制写入。[/{ReportStyle.ERROR}]"
+                f"[{ReportStyle.ERROR}]已停止: 检测到 {names} 仍在运行，请先完全退出相关程序"
+                f"（IDE 使用 Cmd + Q，Atuin 使用 atuin daemon stop）后再执行 run，或使用 --force 强制写入。[/{ReportStyle.ERROR}]"
             )
             return ExitCode.FAILURE
 
@@ -221,6 +245,14 @@ def _run_execute(args: argparse.Namespace, *, home_dir: Path | None) -> int:
     console.print(
         f"[{ReportStyle.CLEAN}]完成: 已写入 {len(applied)} 个目标，共 {total_changes} 处替换。[/{ReportStyle.CLEAN}]"
     )
+    if any(item.target_type == "atuin_history" and item.kind == "atuin_history+records" for item in applied):
+        console.print(
+            f"\n[{ReportStyle.ISSUE}]Atuin 远端同步指引（已基于最新 history.db 重建本地 records.db）:[/{ReportStyle.ISSUE}]\n"
+            "  1. 确认其他机器已暂停自动同步（auto_sync = false）且无未拉取增量\n"
+            "  2. 本机强制推送覆盖远端: atuin store push --force\n"
+            "  3. 其他机器拉取并重建索引: atuin store pull --force && atuin store rebuild history\n"
+            "  4. 完成后恢复 auto_sync = true（如使用 daemon，再重启 atuin daemon）"
+        )
     return _remove_plan_file(plan_path, sig, checksum, console, error_console)
 
 

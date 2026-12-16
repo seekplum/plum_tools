@@ -341,3 +341,77 @@ def test_claude_codex_antigravity_scan_and_run_flow(tmp_path: Path, monkeypatch:
     assert note_file.read_text(encoding="utf-8") == f"repo: {home}/projects/demo\n"
     assert pb_file.read_bytes() == pb_bytes
     assert external_file.read_text(encoding="utf-8") == f"path: {home}/PythonProjects/demo\n"
+
+
+def test_atuin_scan_run_flow_daemon_guard_and_remote_sync_guide(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    home = tmp_path / "home"
+    app_support = home / "Library" / "Application Support"
+    atuin_dir = home / ".local" / "share" / "atuin"
+    atuin_dir.mkdir(parents=True)
+    history_db = atuin_dir / "history.db"
+    records_db = atuin_dir / "records.db"
+
+    conn = sqlite3.connect(history_db)
+    conn.execute("""
+        CREATE TABLE history (
+            id TEXT PRIMARY KEY,
+            timestamp INTEGER NOT NULL,
+            duration INTEGER NOT NULL,
+            exit INTEGER NOT NULL,
+            command TEXT NOT NULL,
+            cwd TEXT NOT NULL,
+            session TEXT NOT NULL,
+            hostname TEXT NOT NULL,
+            deleted_at INTEGER
+        )
+        """)
+    conn.execute(
+        "INSERT INTO history VALUES (?, 1, 10, 0, ?, ?, 's1', 'mac', NULL)",
+        ("h1", f"cd {home}/PythonProjects/plum_tools && uv run pytest", f"{home}/PythonProjects/plum_tools"),
+    )
+    conn.commit()
+    conn.close()
+    records_db.write_bytes(b"encrypted-records")
+
+    monkeypatch.setattr("plum_tools._ide_recent.service.detect_running_apps", lambda _: [])
+    monkeypatch.setattr("plum_tools._ide_recent.service.is_atuin_daemon_running", lambda: True)
+
+    args_scan = parse_args(["scan", "--app", "atuin", "--map", f"{home}/PythonProjects={home}/projects", "--json"])
+    assert run(args_scan, app_support_dir=app_support, home_dir=home) == ExitCode.SUCCESS
+    scan_data = json.loads(capsys.readouterr().out)
+    assert scan_data["summary"]["matched_files"] == 1
+    assert scan_data["targets"][0]["app"] == "atuin"
+    assert scan_data["targets"][0]["kind"] == "atuin_history+records"
+
+    # Atuin daemon 运行中 -> 默认拒绝 run
+    assert run(parse_args(["run", "--yes"]), home_dir=home) == ExitCode.FAILURE
+    assert "Atuin daemon" in capsys.readouterr().err
+
+    # 停止 daemon 后执行 run，不应二次扫描，且输出远端同步指引
+    monkeypatch.setattr("plum_tools._ide_recent.service.is_atuin_daemon_running", lambda: False)
+    monkeypatch.setattr("plum_tools._ide_recent.atuin_storage.shutil.which", lambda _: "/usr/local/bin/atuin")
+
+    def _mock_init_store(cmd: list[str], **_kwargs: object) -> object:
+        assert cmd == ["/usr/local/bin/atuin", "history", "init-store"]
+        records_db.write_bytes(b"new-records")
+        return type("Result", (), {"returncode": 0, "stdout": "", "stderr": ""})()
+
+    monkeypatch.setattr("plum_tools._ide_recent.atuin_storage.subprocess.run", _mock_init_store)
+    monkeypatch.setattr(
+        "plum_tools._ide_recent.service.discover_atuin_targets",
+        lambda *_a, **_kw: (_ for _ in ()).throw(AssertionError("run 不应二次扫描")),
+    )
+
+    assert run(parse_args(["run", "--yes"]), home_dir=home) == ExitCode.SUCCESS
+    out = capsys.readouterr().out
+    assert "atuin store push --force" in out
+    assert "atuin store pull --force && atuin store rebuild history" in out
+
+    conn = sqlite3.connect(history_db)
+    row = conn.execute("SELECT cwd, command FROM history WHERE id = 'h1'").fetchone()
+    conn.close()
+    assert row == (f"{home}/projects/plum_tools", f"cd {home}/projects/plum_tools && uv run pytest")
+    assert records_db.read_bytes() == b"new-records"
