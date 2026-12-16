@@ -53,6 +53,7 @@ STRIPPABLE_SUFFIXES: tuple[str, ...] = (
 
 EXTENSION_FORMAT_MAP: dict[str, ConfigFormat] = {
     ".json": ConfigFormat.JSON,
+    ".jsonc": ConfigFormat.JSON,
     ".toml": ConfigFormat.TOML,
     ".yaml": ConfigFormat.YAML,
     ".yml": ConfigFormat.YAML,
