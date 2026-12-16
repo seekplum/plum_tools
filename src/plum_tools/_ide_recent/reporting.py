@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
@@ -13,7 +12,7 @@ from rich.tree import Tree
 
 from plum_tools._ide_recent.constants import APP_DISPLAY_NAMES, AppName
 from plum_tools._ide_recent.models import PathRule, TargetResult
-from plum_tools.utils.printer import ReportStyle, display_path
+from plum_tools.utils.printer import ReportStyle, display_path, emit_json
 
 _MAX_PREVIEW_CHANGES_PER_FILE = 10
 
@@ -87,13 +86,7 @@ def render_report(
 ) -> None:
     """按终端树形或 JSON 格式输出替换报告。"""
     if as_json:
-        print(
-            json.dumps(
-                build_json_report(apps, rules, results, apply=apply, plan_path=plan_path),
-                ensure_ascii=False,
-                indent=2,
-            )
-        )
+        emit_json(build_json_report(apps, rules, results, apply=apply, plan_path=plan_path))
         return
 
     out = console or Console()

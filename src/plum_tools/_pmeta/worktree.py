@@ -14,6 +14,7 @@ from plum_tools._pmeta.config import MetaError
 from plum_tools._pmeta.constants import DEFAULT_LINK_CANDIDATES, WORKSPACE_FILE_NAME
 from plum_tools._pmeta.vscode import read_payload_repo_paths, write_worktree_workspace
 from plum_tools.utils.cli import run_process
+from plum_tools.utils.printer import AnsiStyle, emit, paint
 
 
 def collect_link_names(src_repo: Path, patterns: Sequence[str] = DEFAULT_LINK_CANDIDATES) -> list[str]:
@@ -64,6 +65,14 @@ def _resolve_repo_pair(item: object, workspace_root: Path, set_root: str) -> tup
     return rel_path, src_repo, wt_path
 
 
+HOOK_PREFIX = "[on-worktree-create]"
+
+
+def _hook_prefix(stream: TextIO) -> str:
+    """返回带颜色的 hook 日志前缀。"""
+    return f"{paint(HOOK_PREFIX, AnsiStyle.TITLE, stream=stream)} "
+
+
 def _link_single_repo(
     rel_path: str,
     src_repo: Path,
@@ -82,10 +91,16 @@ def _link_single_repo(
 
     missing = [name for name in candidates if name not in linked and not os.path.lexists(wt_path / name)]
     if linked:
-        print(f"[on-worktree-create] {rel_path}: linked {', '.join(linked)}", file=out)
+        emit(
+            f"{_hook_prefix(out)}{paint(rel_path, AnsiStyle.PATH, stream=out)}: "
+            f"{paint('linked', AnsiStyle.OK, stream=out)} {paint(', '.join(linked), AnsiStyle.OK, stream=out)}",
+            file=out,
+        )
     if missing:
-        print(
-            f"[on-worktree-create] {rel_path}: 跳过 {', '.join(missing)}（当前分支未忽略，软链会变成 untracked 文件）",
+        emit(
+            f"{_hook_prefix(out)}{paint(rel_path, AnsiStyle.PATH, stream=out)}: "
+            f"{paint('跳过', AnsiStyle.WARN, stream=out)} {paint(', '.join(missing), AnsiStyle.WARN, stream=out)}"
+            "（当前分支未忽略，软链会变成 untracked 文件）",
             file=out,
         )
 
@@ -106,11 +121,11 @@ def link_worktree_env(
     try:
         data = json.loads(raw)
     except json.JSONDecodeError as exc:
-        print(f"[on-worktree-create] 无法解析 hook stdin JSON: {exc}", file=out)
+        emit(f"{_hook_prefix(out)}{paint(f'无法解析 hook stdin JSON: {exc}', AnsiStyle.ERROR, stream=out)}", file=out)
         return 0
 
     if not isinstance(data, dict):
-        print("[on-worktree-create] hook stdin JSON 顶层不是对象", file=out)
+        emit(f"{_hook_prefix(out)}{paint('hook stdin JSON 顶层不是对象', AnsiStyle.ERROR, stream=out)}", file=out)
         return 0
 
     patterns = tuple(dict.fromkeys([*DEFAULT_LINK_CANDIDATES, *extra_patterns]))
@@ -140,11 +155,17 @@ def run_post_create_hook(
         set_name, repo_paths = read_payload_repo_paths(raw_payload)
         workspace_file, folder_paths = write_worktree_workspace(workspace_root, repo_paths, filename=filename)
     except MetaError as exc:
-        print(
-            f"[on-worktree-create] {filename} 生成失败: {exc}；可手动运行: pmeta workspace",
+        emit(
+            f"{_hook_prefix(out)}{paint(f'{filename} 生成失败: {exc}', AnsiStyle.ERROR, stream=out)}"
+            f"{paint('；可手动运行: pmeta workspace', AnsiStyle.DIM, stream=out)}",
             file=out,
         )
         return 0
 
-    print(f"[on-worktree-create] 已更新 {workspace_file}（{set_name}，共 {len(folder_paths)} 个仓库）", file=out)
+    emit(
+        f"{_hook_prefix(out)}{paint('已更新', AnsiStyle.OK, stream=out)} "
+        f"{paint(workspace_file, AnsiStyle.PATH, stream=out)}"
+        f"{paint(f'（{set_name}，共 {len(folder_paths)} 个仓库）', AnsiStyle.DIM, stream=out)}",
+        file=out,
+    )
     return 0

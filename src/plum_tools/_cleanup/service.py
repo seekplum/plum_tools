@@ -13,6 +13,7 @@ from plum_tools._cleanup.reporting import CleanupReporter
 from plum_tools._cleanup.scanner import ProjectScanner
 from plum_tools._cleanup.state import CleanupState
 from plum_tools._cleanup.tools import ToolScanner
+from plum_tools.utils.printer import emit
 
 
 def run(args: argparse.Namespace, trash: Trash | None) -> int:
@@ -30,7 +31,10 @@ def run(args: argparse.Namespace, trash: Trash | None) -> int:
         scanner.scan()
         if state.errors:
             reporter.report()
-            print("已停止: 扫描不完整，未保存清理计划，请处理上述错误后重新扫描。", file=sys.stderr)
+            emit(
+                "已停止: 扫描不完整，未保存清理计划，请处理上述错误后重新扫描。",
+                file=sys.stderr,
+            )
             return ExitCode.FAILURE
         plans.save_plan()
     else:

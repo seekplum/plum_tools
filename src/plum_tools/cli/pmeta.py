@@ -9,7 +9,7 @@ from plum_tools._pmeta.config import MetaError
 from plum_tools._pmeta.constants import ExitCode
 from plum_tools._pmeta.service import run
 from plum_tools.utils.cli import cli_entry
-from plum_tools.utils.printer import display_path_text
+from plum_tools.utils.printer import AnsiStyle, display_path_text, print_styled
 
 
 @cli_entry
@@ -19,10 +19,10 @@ def main(argv: list[str] | None = None) -> int:
     try:
         return run(args)
     except (OSError, ValueError, MetaError) as exc:
-        print(f"错误: {display_path_text(str(exc))}", file=sys.stderr)
+        print_styled(f"错误: {display_path_text(str(exc))}", AnsiStyle.ERROR, file=sys.stderr)
         return int(ExitCode.FAILURE)
     except EOFError:
-        print("\n已取消。", file=sys.stderr)
+        print_styled("\n已取消。", AnsiStyle.WARN, file=sys.stderr)
         return int(ExitCode.CANCELLED)
 
 

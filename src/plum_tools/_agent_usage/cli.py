@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 import sqlite3
 import sys
 from pathlib import Path
@@ -21,7 +20,7 @@ from plum_tools._agent_usage.models import (
 from plum_tools._agent_usage.reporting import SORT_FIELDS, print_rich, sort_usage_rows
 from plum_tools.utils.compat import tomllib
 from plum_tools.utils.parser import get_base_parser
-from plum_tools.utils.printer import display_paths
+from plum_tools.utils.printer import display_paths, emit, emit_json
 from plum_tools.utils.sorting import add_sort_argument
 
 
@@ -70,7 +69,7 @@ def main() -> int:
     try:
         report = collect(args.home, clients)
     except (OSError, ValueError, sqlite3.Error, tomllib.TOMLDecodeError) as error:
-        print(
+        emit(
             f"读取技能、MCP 配置或 Hook 数据失败: {type(error).__name__}",
             file=sys.stderr,
         )
@@ -83,7 +82,7 @@ def main() -> int:
     report = display_paths(report)
     report["items"] = sort_usage_rows(report["items"], args.sort)
     if args.format == OutputFormat.JSON:
-        print(json.dumps(report, ensure_ascii=False, indent=2))
+        emit_json(report)
     else:
         print_rich(report, **({"sort": args.sort} if args.sort else {}))
     return 0

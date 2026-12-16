@@ -1,6 +1,5 @@
 """pping 命令行入口。"""
 
-import json
 from ipaddress import ip_address
 from typing import Any
 
@@ -13,7 +12,7 @@ from plum_tools.utils.cli import process_pool as Pool
 from plum_tools.utils.constants import PROCESSES_NUMBER, OsCommand
 from plum_tools.utils.exceptions import RunCmdError
 from plum_tools.utils.parser import add_compact_argument, get_base_parser
-from plum_tools.utils.printer import print_columns, print_text
+from plum_tools.utils.printer import emit_json, print_columns, print_text
 from plum_tools.utils.sorting import SortField, add_sort_argument, sort_items
 from plum_tools.utils.sshconf import get_prefix_host_ip
 from plum_tools.utils.utils import run_cmd
@@ -78,22 +77,18 @@ def run(
     addresses = [ip for ip in targets if ip in reachable]
     addresses = sort_items(addresses, sort, {"ip": lambda address: int(ip_address(address))})
     if json_output:
-        print(
-            json.dumps(
-                {
-                    "schema_version": 1,
-                    "command": "pping",
-                    "options": {"host_type": host_type, "prefix_host": prefix_host},
-                    "summary": {
-                        "target_count": len(targets),
-                        "reachable_count": len(addresses),
-                        "unreachable_count": len(targets) - len(addresses),
-                    },
-                    "reachable": addresses,
+        emit_json(
+            {
+                "schema_version": 1,
+                "command": "pping",
+                "options": {"host_type": host_type, "prefix_host": prefix_host},
+                "summary": {
+                    "target_count": len(targets),
+                    "reachable_count": len(addresses),
+                    "unreachable_count": len(targets) - len(addresses),
                 },
-                ensure_ascii=False,
-                indent=2,
-            )
+                "reachable": addresses,
+            }
         )
         return
     output_console = Console()

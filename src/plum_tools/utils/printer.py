@@ -10,11 +10,14 @@
 #=============================================================================
 """
 
+import json
+import os
 import re
+import sys
 from collections.abc import Sequence
 from enum import StrEnum
 from pathlib import Path
-from typing import Any
+from typing import Any, TextIO
 
 from rich.columns import Columns
 from rich.console import Console
@@ -31,6 +34,72 @@ class ReportStyle(StrEnum):
     CLEAN = "green"
     ISSUE = "yellow"
     ERROR = "red"
+
+
+class AnsiStyle(StrEnum):
+    """基础终端文本配色，值为 ANSI SGR 样式码。"""
+
+    TITLE = "36"
+    PATH = "1"
+    OK = "32"
+    WARN = "33"
+    ERROR = "31"
+    DIM = "2"
+
+
+def _supports_color(stream: TextIO) -> bool:
+    """判断输出流是否支持 ANSI 颜色输出。"""
+    if os.environ.get("NO_COLOR") is not None or os.environ.get("TERM") == "dumb":
+        return False
+    isatty = getattr(stream, "isatty", None)
+    return bool(isatty is not None and isatty())
+
+
+def paint(value: Any, style: AnsiStyle, *, stream: TextIO | None = None) -> str:
+    """按语义风格为文本着色，输出流不支持颜色时返回原文本。
+
+    :param value 需要着色的内容
+    :param style 语义风格，决定颜色
+    :param stream 目标输出流，默认标准输出
+    """
+    text = str(value)
+    target = sys.stdout if stream is None else stream
+    if not _supports_color(target):
+        return text
+    return f"\033[{style}m{text}\033[0m"
+
+
+def emit(text: Any, *, file: TextIO | None = None, newline: bool = True) -> None:
+    """统一输出纯文本到指定流，默认标准输出。
+
+    :param text 要输出的内容
+    :param file 目标输出流，默认标准输出
+    :param newline 是否在末尾追加换行
+    """
+    stream = sys.stdout if file is None else file
+    end = "\n" if newline else ""
+    print(text, end=end, file=stream)
+
+
+def emit_json(payload: Any, *, file: TextIO | None = None, indent: int = 2) -> None:
+    """以 UTF-8 中文不转义的 JSON 形式输出数据，末尾追加换行。
+
+    :param payload 可 JSON 序列化的数据
+    :param file 目标输出流，默认标准输出
+    :param indent 缩进空格数
+    """
+    emit(json.dumps(payload, ensure_ascii=False, indent=indent), file=file)
+
+
+def print_styled(text: Any, style: AnsiStyle, *, file: TextIO | None = None) -> None:
+    """按语义风格着色后输出一行，输出流不支持颜色时输出原文本。
+
+    :param text 要输出的内容
+    :param style 语义风格，决定颜色
+    :param file 目标输出流，默认标准输出
+    """
+    stream = sys.stdout if file is None else file
+    emit(paint(text, style, stream=stream), file=stream)
 
 
 def display_path(path: str | Path) -> str:
@@ -126,7 +195,7 @@ def print_text(text: Any) -> None:
     :param text 要打印的信息
     :example text "ok"
     """
-    print(text)
+    emit(text)
 
 
 def print_ok(text: Any) -> None:

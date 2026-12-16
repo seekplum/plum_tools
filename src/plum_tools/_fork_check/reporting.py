@@ -1,7 +1,5 @@
 """展示仓库对检查结果。"""
 
-import json
-import sys
 from pathlib import Path
 
 from rich.console import Console
@@ -9,7 +7,7 @@ from rich.table import Table
 from rich.text import Text
 
 from plum_tools._fork_check.repositories import RepoRow, RepoStatus
-from plum_tools.utils.printer import compact_table, display_path, display_paths
+from plum_tools.utils.printer import compact_table, display_path, display_paths, emit_json
 
 # 状态颜色供表格和全量统计复用，文字仍保留完整含义。
 _STATUS_STYLES = {
@@ -92,7 +90,7 @@ def _print_json_results(
     rows: list[RepoRow], targets: dict[str, Path], statuses: set[RepoStatus], skipped: int, *, data_path: Path | None
 ) -> None:
     selected, counts = _select_rows(rows, statuses)
-    json.dump(
+    emit_json(
         display_paths(
             {
                 "schema_version": 1,
@@ -122,9 +120,5 @@ def _print_json_results(
                     for row in selected
                 ],
             }
-        ),
-        sys.stdout,
-        ensure_ascii=False,
-        indent=2,
+        )
     )
-    sys.stdout.write("\n")

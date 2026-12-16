@@ -16,6 +16,7 @@ from prompt_toolkit.layout.processors import BeforeInput
 from prompt_toolkit.styles import Style
 
 from plum_tools._pmeta.config import WorktreeSet
+from plum_tools.utils.printer import AnsiStyle, emit, paint
 
 MAX_VISIBLE_ITEMS = 12
 
@@ -454,7 +455,7 @@ def confirm_open_workspace(editor: str) -> bool:
     try:
         answer = input(f"是否使用 {editor} 打开? [y/N]: ").strip().lower()
     except (EOFError, KeyboardInterrupt):
-        print("", file=sys.stderr)
+        emit("", file=sys.stderr)
         return False
     return answer in {"y", "yes"}
 
@@ -466,16 +467,21 @@ def confirm_remove_worktrees(
     force: bool = False,
 ) -> bool:
     """在批量删除 worktree 集前进行二次确认，默认不删除。"""
-    print(f"即将删除 {len(names)} 个 worktree 集:")
+    emit(paint(f"即将删除 {len(names)} 个 worktree 集:", AnsiStyle.TITLE))
     dirty_set = set(dirty_names)
     for name in names:
-        suffix = " (dirty)" if name in dirty_set else ""
-        print(f"  - {name}{suffix}")
+        suffix = paint(" (dirty)", AnsiStyle.WARN) if name in dirty_set else ""
+        emit(f"  - {paint(name, AnsiStyle.PATH)}{suffix}")
     if dirty_names and not force:
-        print("提示: 含未提交修改 (dirty) 的 worktree 集默认会被 meta 拒绝删除，如需强制删除请加 --force。")
+        emit(
+            paint(
+                "提示: 含未提交修改 (dirty) 的 worktree 集默认会被 meta 拒绝删除，如需强制删除请加 --force。",
+                AnsiStyle.WARN,
+            )
+        )
     try:
         answer = input(f"确认删除以上 {len(names)} 个 worktree 集? [y/N]: ").strip().lower()
     except (EOFError, KeyboardInterrupt):
-        print("", file=sys.stderr)
+        emit("", file=sys.stderr)
         return False
     return answer in {"y", "yes"}

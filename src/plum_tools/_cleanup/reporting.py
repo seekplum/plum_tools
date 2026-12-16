@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 import shlex
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -17,7 +16,7 @@ from rich.tree import Tree
 from plum_tools._cleanup.constants import CATEGORY_LABELS, Command, PruneAction, SnapshotMode
 from plum_tools._cleanup.filesystem import display, format_reason, human_size, is_within
 from plum_tools._cleanup.models import Candidate, ToolTask
-from plum_tools.utils.printer import display_path, display_path_text, display_paths
+from plum_tools.utils.printer import display_path, display_path_text, display_paths, emit_json
 from plum_tools.utils.sorting import sort_items
 
 if TYPE_CHECKING:
@@ -75,7 +74,7 @@ class CleanupReporter:
     def report(self) -> None:
         """按类别与清理依据展示汇总及路径，JSON 模式仅输出原始数据。"""
         if self.state.args.json:
-            print(json.dumps(self.report_data(), ensure_ascii=False, indent=2))
+            emit_json(self.report_data())
             return
         self._report_summary()
         ordered = self._sorted_candidates(self.state.candidates)

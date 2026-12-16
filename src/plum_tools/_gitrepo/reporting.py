@@ -1,8 +1,6 @@
 """生成终端表格和 JSON 报告。"""
 
-import json
 import re
-import sys
 from collections import defaultdict
 from dataclasses import asdict
 from pathlib import Path
@@ -16,7 +14,14 @@ from rich.text import Text
 from plum_tools._gitrepo.grouping import _build_scan_report, _remote_host, _repository_statuses
 from plum_tools._gitrepo.models import DirectoryScanError, Repository, _ScanReport
 from plum_tools.utils.git_history import latest_commit_label
-from plum_tools.utils.printer import ReportStyle, compact_table, display_path, display_path_text, display_paths
+from plum_tools.utils.printer import (
+    ReportStyle,
+    compact_table,
+    display_path,
+    display_path_text,
+    display_paths,
+    emit_json,
+)
 from plum_tools.utils.sorting import SortField
 
 
@@ -85,7 +90,7 @@ def write_json_result(
     schema_version: int = 1,
 ) -> None:
     """将 command 的仓库、目录错误、统计及选项以版本化 JSON 写入 stdout。"""
-    json.dump(
+    emit_json(
         display_paths(
             {
                 "schema_version": schema_version,
@@ -95,12 +100,8 @@ def write_json_result(
                 "repositories": repositories,
                 "directory_errors": [asdict(error) for error in errors],
             }
-        ),
-        sys.stdout,
-        ensure_ascii=False,
-        indent=2,
+        )
     )
-    sys.stdout.write("\n")
 
 
 def print_directory_errors(console: Console, errors: list[DirectoryScanError], *, compact: bool = False) -> None:

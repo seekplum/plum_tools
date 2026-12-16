@@ -224,7 +224,7 @@ exclude = [".git", ".venv"]
 target-version = "py311"
 
 [tool.ruff.lint]
-extend-select = ["I"]
+extend-select = ["I", "T20"]
 select = ["E", "F", "B", "R"]
 ignore = ["E501"]
 fixable = ["ALL"]
@@ -236,7 +236,12 @@ fixable = ["ALL"]
 ]
 "tests/**/*.py" = [
   "F401", # unused-import
+  "T201", # print-found，测试允许直接打印
 ]
+# 输出统一收口：仅 printer 模块允许直接 print；远端独立脚本与 poe 脚本依赖标准库自带输出。
+"src/plum_tools/utils/printer.py" = ["T201"]
+"src/plum_tools/_compare/remote.py" = ["T201"]
+"bin/poe_tasks.py" = ["T201"]
 
 [tool.ruff.lint.isort]
 known-first-party = ["src", "tests"]

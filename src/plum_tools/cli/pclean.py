@@ -10,14 +10,14 @@ from plum_tools._cleanup.constants import PROJECT_CATEGORIES, Command
 from plum_tools._cleanup.filesystem import Trash
 from plum_tools._cleanup.service import run
 from plum_tools.utils.cli import cli_entry
-from plum_tools.utils.printer import display_path_text
+from plum_tools.utils.printer import display_path_text, emit
 
 
 @cli_entry
 def main() -> int:
     """分流文件计划与原生工具流程，仅在显式执行模式下进入清理。"""
     if sys.platform not in {"darwin", "linux"}:
-        print("需要 macOS/Linux。", file=sys.stderr)
+        emit("需要 macOS/Linux。", file=sys.stderr)
         return 2
 
     args = parse_args()
@@ -25,21 +25,21 @@ def main() -> int:
         trash = Trash() if args.command != Command.PRUNE else None
     except ImportError as exc:
         command = shlex.join([sys.executable, "-m", "pip", "install", "trash-cli"])
-        print(
+        emit(
             f"无法加载 trash-cli（{exc}），请在当前 Python 环境安装：{command}",
             file=sys.stderr,
         )
         return 2
     if args.categories & PROJECT_CATEGORIES and not shutil.which("git"):
-        print("项目扫描需要安装 Git；不会退回不检查忽略规则的模式。", file=sys.stderr)
+        emit("项目扫描需要安装 Git；不会退回不检查忽略规则的模式。", file=sys.stderr)
         return 2
     try:
         return run(args, trash)
     except (OSError, ValueError, subprocess.SubprocessError) as exc:
-        print(f"已停止: {display_path_text(str(exc))}", file=sys.stderr)
+        emit(f"已停止: {display_path_text(str(exc))}", file=sys.stderr)
         return 1
     except EOFError:
-        print("\n已取消。", file=sys.stderr)
+        emit("\n已取消。", file=sys.stderr)
         return 130
 
 

@@ -1,6 +1,5 @@
 """生成终端表格和 JSON 报告。"""
 
-import json
 from collections.abc import Sequence
 from dataclasses import asdict
 from datetime import datetime, timezone
@@ -15,7 +14,7 @@ from plum_tools._compare.history import GitComparison
 from plum_tools._compare.models import CompareResult, Comparison, ShowMode
 from plum_tools._compare.remote import EntryKind
 from plum_tools.utils.git_history import latest_commit_label
-from plum_tools.utils.printer import ReportStyle, compact_table, display_path, display_paths
+from plum_tools.utils.printer import ReportStyle, compact_table, display_path, display_paths, emit_json
 
 
 def _report_table(rows: Sequence[Comparison], path_count: int, identical: bool, *, compact: bool = False) -> Table:
@@ -123,56 +122,48 @@ def _print_json_report(
 ) -> None:
     """按 display_depth 输出 comparisons 的 JSON 条目，汇总保留全部比较结果及 options。"""
     same = sum(item.result == CompareResult.IDENTICAL for item in comparisons)
-    print(
-        json.dumps(
-            {
-                "schema_version": 1,
-                "command": "pcompare",
-                "paths": [
-                    str(path) if _split_remote(path) is not None else display_path(Path(path).expanduser().absolute())
-                    for path in paths
-                ],
-                "options": display_paths(options),
-                **({"git": asdict(git)} if git else {}),
-                "summary": {
-                    "entry_count": len(comparisons),
-                    "identical_count": same,
-                    "different_count": len(comparisons) - same,
-                    "identical": same == len(comparisons),
-                },
-                "entries": [
-                    {
-                        "path": str(item.path),
-                        "identical": item.result == CompareResult.IDENTICAL,
-                        "result": item.result,
-                        "groups": item.groups,
-                        "entries": [
-                            (
-                                {
-                                    "path": (
-                                        display_path(entry.path)
-                                        if _split_remote(paths[index]) is None
-                                        else str(entry.path)
-                                    ),
-                                    "kind": entry.kind,
-                                    "size": entry.size,
-                                    "target": (
-                                        display_path(entry.target)
-                                        if _split_remote(paths[index]) is None
-                                        else entry.target
-                                    ),
-                                }
-                                if entry is not None
-                                else None
-                            )
-                            for index, entry in enumerate(item.entries)
-                        ],
-                    }
-                    for item in comparisons
-                    if display_depth is None or len(item.path.parts) <= display_depth
-                ],
+    emit_json(
+        {
+            "schema_version": 1,
+            "command": "pcompare",
+            "paths": [
+                str(path) if _split_remote(path) is not None else display_path(Path(path).expanduser().absolute())
+                for path in paths
+            ],
+            "options": display_paths(options),
+            **({"git": asdict(git)} if git else {}),
+            "summary": {
+                "entry_count": len(comparisons),
+                "identical_count": same,
+                "different_count": len(comparisons) - same,
+                "identical": same == len(comparisons),
             },
-            ensure_ascii=False,
-            indent=2,
-        )
+            "entries": [
+                {
+                    "path": str(item.path),
+                    "identical": item.result == CompareResult.IDENTICAL,
+                    "result": item.result,
+                    "groups": item.groups,
+                    "entries": [
+                        (
+                            {
+                                "path": (
+                                    display_path(entry.path) if _split_remote(paths[index]) is None else str(entry.path)
+                                ),
+                                "kind": entry.kind,
+                                "size": entry.size,
+                                "target": (
+                                    display_path(entry.target) if _split_remote(paths[index]) is None else entry.target
+                                ),
+                            }
+                            if entry is not None
+                            else None
+                        )
+                        for index, entry in enumerate(item.entries)
+                    ],
+                }
+                for item in comparisons
+                if display_depth is None or len(item.path.parts) <= display_depth
+            ],
+        }
     )

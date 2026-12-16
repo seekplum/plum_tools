@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import sys
 from pathlib import Path
+from typing import TextIO
 
 from plum_tools._porder.constants import ConfigFormat, ExitCode, FileStatus
 from plum_tools._porder.formats import detect_format, process_content
@@ -19,6 +20,15 @@ from plum_tools._porder.git_ops import (
     write_staged_content,
 )
 from plum_tools._porder.models import GitReorderOptions, RunSummary, TargetResult
+from plum_tools.utils.printer import AnsiStyle, emit, paint, print_styled
+
+_STATUS_STYLES: dict[FileStatus, AnsiStyle] = {
+    FileStatus.UPDATED: AnsiStyle.OK,
+    FileStatus.WOULD_UPDATE: AnsiStyle.WARN,
+    FileStatus.UNCHANGED: AnsiStyle.DIM,
+    FileStatus.SKIPPED: AnsiStyle.WARN,
+    FileStatus.ERROR: AnsiStyle.ERROR,
+}
 
 
 def _resolve_output_status(changed: bool, dry_run: bool) -> FileStatus:
@@ -67,29 +77,55 @@ def _reorder_staged_entry(
     return _resolve_output_status(changed, dry_run), ""
 
 
+def _result_stream(status: FileStatus) -> TextIO:
+    """跳过的与出错的条目输出到标准错误，其余输出到标准输出。"""
+    return sys.stderr if status in (FileStatus.SKIPPED, FileStatus.ERROR) else sys.stdout
+
+
+def _result_line(prefix: str, item: TargetResult, ref_label: str, stream: TextIO) -> str:
+    """生成工作区处理结果行，状态标签与路径按语义着色。"""
+    style = _STATUS_STYLES[item.status]
+    path = paint(item.path, AnsiStyle.PATH, stream=stream)
+    match item.status:
+        case FileStatus.UPDATED:
+            return f"{paint(f'[{prefix}]', style, stream=stream)} 已按 {ref_label} 顺序重排: {path}"
+        case FileStatus.WOULD_UPDATE:
+            return f"{paint(f'[{prefix}][预览]', style, stream=stream)} 需要按 {ref_label} 顺序重排: {path}"
+        case FileStatus.UNCHANGED:
+            return f"{paint(f'[{prefix}]', style, stream=stream)} 顺序一致，无变化: {path}"
+        case FileStatus.SKIPPED:
+            return f"{paint('[跳过]', style, stream=stream)} {item.message}: {path}"
+        case _:
+            return f"{paint('[错误]', style, stream=stream)} 处理 {path} 失败: {item.message}"
+
+
+def _staged_line(status: FileStatus, item: TargetResult, ref_label: str, stream: TextIO) -> str:
+    """生成暂存区处理结果行，状态标签与路径按语义着色。"""
+    style = _STATUS_STYLES[status]
+    guide = paint("      └─ ", AnsiStyle.DIM, stream=stream)
+    path = paint(item.path, AnsiStyle.PATH, stream=stream)
+    match status:
+        case FileStatus.UPDATED:
+            return f"{guide}{paint(f'暂存区已按 {ref_label} 顺序独立更新', style, stream=stream)}: {path}"
+        case FileStatus.WOULD_UPDATE:
+            return f"{guide}{paint(f'[预览] 暂存区需要按 {ref_label} 顺序更新', style, stream=stream)}: {path}"
+        case FileStatus.UNCHANGED:
+            return f"{guide}{paint('暂存区顺序一致，无变化', style, stream=stream)}: {path}"
+        case FileStatus.SKIPPED:
+            return f"{guide}{paint(f'[跳过暂存区] {item.staged_message}', style, stream=stream)}: {path}"
+        case _:
+            return f"{guide}{paint(f'[暂存区错误] {item.staged_message}', style, stream=stream)}: {path}"
+
+
 def _print_result(prefix: str, item: TargetResult, ref_label: str) -> None:
-    label_map = {
-        FileStatus.UPDATED: f"[{prefix}] 已按 {ref_label} 顺序重排: {item.path}",
-        FileStatus.WOULD_UPDATE: f"[{prefix}][预览] 需要按 {ref_label} 顺序重排: {item.path}",
-        FileStatus.UNCHANGED: f"[{prefix}] 顺序一致，无变化: {item.path}",
-        FileStatus.SKIPPED: f"[跳过] {item.message}: {item.path}",
-        FileStatus.ERROR: f"[错误] 处理 {item.path} 失败: {item.message}",
-    }
-    stream = sys.stderr if item.status in (FileStatus.SKIPPED, FileStatus.ERROR) else sys.stdout
-    print(label_map[item.status], file=stream)
+    stream = _result_stream(item.status)
+    emit(_result_line(prefix, item, ref_label, stream), file=stream)
 
     if item.staged_status is None:
         return
 
-    staged_map = {
-        FileStatus.UPDATED: f"      └─ 暂存区已按 {ref_label} 顺序独立更新: {item.path}",
-        FileStatus.WOULD_UPDATE: f"      └─ [预览] 暂存区需要按 {ref_label} 顺序更新: {item.path}",
-        FileStatus.UNCHANGED: f"      └─ 暂存区顺序一致，无变化: {item.path}",
-        FileStatus.SKIPPED: f"      └─ [跳过暂存区] {item.staged_message}: {item.path}",
-        FileStatus.ERROR: f"      └─ [暂存区错误] {item.staged_message}: {item.path}",
-    }
-    staged_stream = sys.stderr if item.staged_status in (FileStatus.SKIPPED, FileStatus.ERROR) else sys.stdout
-    print(staged_map[item.staged_status], file=staged_stream)
+    staged_stream = _result_stream(item.staged_status)
+    emit(_staged_line(item.staged_status, item, ref_label, staged_stream), file=staged_stream)
 
 
 def _run_staged_reorder(
@@ -198,7 +234,7 @@ def run_git_mode(files: list[str], options: GitReorderOptions) -> RunSummary:
     targets = _resolve_git_targets(repo_root, files, options, summary)
 
     if not files and not targets:
-        print(f"未发现相对于 {options.ref} 有变更的受支持配置文件。")
+        print_styled(f"未发现相对于 {options.ref} 有变更的受支持配置文件。", AnsiStyle.WARN)
         return summary
 
     prefix = "Git:暂存区" if options.staged_only else "Git"

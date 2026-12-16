@@ -1,7 +1,5 @@
 """pfind_imports 命令行入口。"""
 
-import json
-import sys
 from operator import itemgetter
 from pathlib import Path
 
@@ -12,7 +10,7 @@ from plum_tools._find_imports.reporting import _format_dependencies, _map_module
 from plum_tools._find_imports.scanner import FindMode, ImportScanReport, find_imports
 from plum_tools.utils.cli import cli_entry
 from plum_tools.utils.parser import add_compact_argument, add_extra_argument, get_base_parser
-from plum_tools.utils.printer import display_paths
+from plum_tools.utils.printer import display_paths, emit, emit_json
 from plum_tools.utils.sorting import add_sort_argument, sort_items
 
 
@@ -98,10 +96,10 @@ def main() -> None:
         )
     modules = sort_items(modules, args.sort, {name: itemgetter(name) for name in ("name", "package_name", "mode")})
     if args.export_format in ("requirements", "pyproject"):
-        sys.stdout.write(_format_dependencies(modules, args.export_format))
+        emit(_format_dependencies(modules, args.export_format), newline=False)
         return
     if args.json_output:
-        json.dump(
+        emit_json(
             display_paths(
                 {
                     "schema_version": 1,
@@ -116,12 +114,8 @@ def main() -> None:
                     "modules": modules,
                     "errors": report.errors,
                 }
-            ),
-            sys.stdout,
-            ensure_ascii=False,
-            indent=2,
+            )
         )
-        sys.stdout.write("\n")
         return
     _print_results(Console(), modules, report, compact=args.compact is True)
 

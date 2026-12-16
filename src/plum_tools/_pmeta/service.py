@@ -30,6 +30,7 @@ from plum_tools._pmeta.vscode import (
 )
 from plum_tools._pmeta.worktree import link_worktree_env, run_post_create_hook
 from plum_tools.utils.cli import run_process
+from plum_tools.utils.printer import AnsiStyle, emit, paint, print_styled
 
 
 def _resolve_repo_paths_for_set(workspace_root: Path, selected: WorktreeSet) -> list[str]:
@@ -82,7 +83,7 @@ def _run_workspace(args: argparse.Namespace) -> int:
         current_name = detect_current_worktree_set(worktrees_dir, filename=args.filename)
         selected = select_worktree_set(sets, initial_query=args.query, current_name=current_name)
         if selected is None:
-            print("已取消。", file=sys.stderr)
+            print_styled("已取消。", AnsiStyle.WARN, file=sys.stderr)
             return int(ExitCode.CANCELLED)
         repo_paths = _resolve_repo_paths_for_set(workspace_root, selected)
 
@@ -91,10 +92,10 @@ def _run_workspace(args: argparse.Namespace) -> int:
         repo_paths,
         filename=args.filename,
     )
-    print(f"已更新 {workspace_file}")
+    emit(f"{paint('已更新', AnsiStyle.OK)} {workspace_file}")
     for folder in folder_paths:
-        print(f"  folder: {folder}")
-    print(f"打开: {args.editor} '{workspace_file}'")
+        emit(f"  {paint('folder', AnsiStyle.DIM)}: {folder}")
+    emit(f"{paint('打开', AnsiStyle.TITLE)}: {args.editor} '{workspace_file}'")
 
     should_open = bool(args.open)
     if not should_open and interactive:
@@ -123,7 +124,7 @@ def _resolve_remove_targets(
 
     chosen = select_worktree_sets(sets, initial_query=args.query, current_name=current_name)
     if not chosen:
-        print("已取消。", file=sys.stderr)
+        print_styled("已取消。", AnsiStyle.WARN, file=sys.stderr)
         return None
     names = [item.name for item in chosen]
     dirty_names = [item.name for item in chosen if item.has_dirty]
@@ -152,24 +153,29 @@ def _run_remove(args: argparse.Namespace) -> int:
             force=bool(args.force),
         )
     ):
-        print("已取消。", file=sys.stderr)
+        print_styled("已取消。", AnsiStyle.WARN, file=sys.stderr)
         return int(ExitCode.CANCELLED)
 
     succeeded: list[str] = []
     failed: list[tuple[str, str]] = []
     action_label = "[dry-run] 预览删除" if args.dry_run else "已删除"
+    action_style = AnsiStyle.WARN if args.dry_run else AnsiStyle.OK
     for name in target_names:
         try:
             remove_worktree_set(workspace_root, name, force=bool(args.force), dry_run=bool(args.dry_run))
             succeeded.append(name)
-            print(f"{action_label}: {name}")
+            emit(f"{paint(action_label, action_style)}: {paint(name, AnsiStyle.PATH)}")
         except MetaError as exc:
             failed.append((name, str(exc)))
-            print(f"删除失败 {name}: {exc}", file=sys.stderr)
+            print_styled(f"删除失败 {name}: {exc}", AnsiStyle.ERROR, file=sys.stderr)
 
-    print(f"汇总: 成功 {len(succeeded)} 个，失败 {len(failed)} 个。")
+    summary = f"汇总: 成功 {len(succeeded)} 个，失败 {len(failed)} 个。"
+    print_styled(summary, AnsiStyle.ERROR if failed else AnsiStyle.OK)
     if not args.dry_run and current_name and current_name in succeeded:
-        print(f"提示: current.code-workspace 原指向的 '{current_name}' 已删除，可运行 pmeta workspace 切换到其他集。")
+        print_styled(
+            f"提示: current.code-workspace 原指向的 '{current_name}' 已删除，可运行 pmeta workspace 切换到其他集。",
+            AnsiStyle.WARN,
+        )
     return int(ExitCode.FAILURE if failed else ExitCode.SUCCESS)
 
 
@@ -179,8 +185,8 @@ def _run_vscode_settings(args: argparse.Namespace) -> int:
         workspace_root,
         extra_keep=args.keep,
     )
-    print(
-        f"Updated {settings_path}: "
+    emit(
+        f"{paint('Updated', AnsiStyle.OK)} {paint(settings_path, AnsiStyle.PATH)}: "
         f"kept {managed_count} managed repos + {kept_count} root entries, "
         f"excluded {excluded_count} entries."
     )

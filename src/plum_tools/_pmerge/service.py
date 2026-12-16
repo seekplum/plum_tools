@@ -11,6 +11,7 @@ from plum_tools._pmerge.normalize import scan_normalize
 from plum_tools._pmerge.plans import load_plan, resolve_plan_path, save_plan
 from plum_tools._pmerge.reporting import ReportFilter, render_report
 from plum_tools._pmerge.scanner import resolve_and_validate_roots, resolve_and_validate_sources, scan_merge
+from plum_tools.utils.printer import emit
 
 
 def _run_scan(args: argparse.Namespace) -> int:
@@ -20,7 +21,10 @@ def _run_scan(args: argparse.Namespace) -> int:
 
     if plan.conflicts:
         render_report(plan, output_format=args.output_format, plan_path=None)
-        print("已停止: 检测到冲突，未保存迁移计划；请处理冲突或调整 --depth 后重新预览。", file=sys.stderr)
+        emit(
+            "已停止: 检测到冲突，未保存迁移计划；请处理冲突或调整 --depth 后重新预览。",
+            file=sys.stderr,
+        )
         return ExitCode.FAILURE
 
     save_plan(plan_path, plan, allow_overwrite=args.save_plan is None)
@@ -35,7 +39,10 @@ def _run_normalize(args: argparse.Namespace) -> int:
 
     if plan.conflicts:
         render_report(plan, output_format=args.output_format, plan_path=None)
-        print("已停止: 检测到冲突，未保存迁移计划；请处理冲突后重新预览。", file=sys.stderr)
+        emit(
+            "已停止: 检测到冲突，未保存迁移计划；请处理冲突后重新预览。",
+            file=sys.stderr,
+        )
         return ExitCode.FAILURE
 
     save_plan(plan_path, plan, allow_overwrite=args.save_plan is None)

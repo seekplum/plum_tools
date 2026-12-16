@@ -17,6 +17,8 @@ from time import monotonic
 from types import FrameType
 from typing import Any, ParamSpec, TypeVar
 
+from plum_tools.utils.printer import emit
+
 # 保留入口函数的参数及返回类型。
 _P = ParamSpec("_P")
 # 保留入口函数的返回类型。
@@ -64,7 +66,7 @@ def cli_entry(function: Callable[_P, _R]) -> Callable[_P, _R]:
                 if in_main:
                     signal.signal(signal.SIGINT, signal.SIG_IGN)
                 with suppress(OSError):
-                    sys.stderr.write("\n已取消\n")
+                    emit("\n已取消", file=sys.stderr)
                     sys.stderr.flush()
                 raise SystemExit(130) from None
         finally:

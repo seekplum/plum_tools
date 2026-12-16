@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 import os
 import shlex
 from collections import defaultdict
@@ -25,7 +24,7 @@ from plum_tools._pmerge.constants import (
 )
 from plum_tools._pmerge.models import Conflict, MergePlan, MoveItem
 from plum_tools._pmerge.scanner import is_self_contained_move
-from plum_tools.utils.printer import ReportStyle, display_path
+from plum_tools.utils.printer import ReportStyle, display_path, emit, emit_json
 
 # Git 仓库在树节点中使用的圆点标记与颜色（与目录绿色、浅层黄色、冲突红色区分）。
 GIT_REPO_DOT = "●"
@@ -532,10 +531,10 @@ def render_report(
             revalidation_errors=revalidation_errors,
             report_filter=flt,
         )
-        print(json.dumps(payload, ensure_ascii=False, indent=2))
+        emit_json(payload)
         return
     if fmt == OutputFormat.SHELL:
-        print(build_shell_script(plan, revalidation_errors=revalidation_errors, report_filter=flt))
+        emit(build_shell_script(plan, revalidation_errors=revalidation_errors, report_filter=flt))
         return
     _render_tree_report(
         plan,
