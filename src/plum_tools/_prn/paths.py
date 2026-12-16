@@ -26,7 +26,7 @@ def get_directory_path(root: str, path: str) -> str:
 
 def process_path(path: str, is_local: bool = False) -> str:
     # 本地端目录结尾需要有 /
-    if is_local and not path.endswith("/") and os.path.isdir(path):
+    if is_local and not path.endswith("/") and os.path.isdir(os.path.expanduser(path)):
         path += "/"
     # 目标端目录结尾不能有 /
     if not is_local and path.endswith("/"):

@@ -113,11 +113,8 @@ def test_translate_dry_run_prints_command_without_syncing(
             '-o "StrictHostKeyChecking no" -o "ConnectTimeout=10"\''
         )
         user_prefix = "user@1.1.1.1:"
-    paths = (
-        f"{user_prefix}/remote/project /local/project"
-        if is_download
-        else f"/local/project/ {user_prefix}/remote/project"
-    )
+    download_src = "/remote/project/" if hostname == LOCAL_HOST else f"{user_prefix}/remote/project"
+    paths = f"{download_src} /local/project" if is_download else f"/local/project/ {user_prefix}/remote/project"
     rsync_path = "" if is_download or hostname == LOCAL_HOST else f" '--rsync-path=mkdir -p {directory} && rsync'"
     assert capsys.readouterr().out == (f"rsync -rtlv{rsync_path}{ssh_option} --delete --exclude '.git' {paths}\n")
 

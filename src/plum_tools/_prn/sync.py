@@ -191,22 +191,26 @@ class SyncFiles:  # pylint: disable=too-many-instance-attributes
         pv = ""
 
         if self._is_download:
-            self._src, self._dest = process_remote_paths(self._dest, self.user_prefix, pv), process_paths(self._src)
+            src = (
+                process_paths(self._dest, is_local=True)
+                if self._is_localhost
+                else process_remote_paths(self._dest, self.user_prefix, pv)
+            )
+            dest_list = self._src if isinstance(self._src, list) else [self._src]
+            for dest_item in dest_list:
+                dest = process_paths(dest_item)
+                self._src, self._dest = src, dest
+                text = f"从 {self.host_info} 下载 {src} 到本地 {dest} "
+                self._run_sync_command(src, dest, text)
         else:
-            self._src, self._dest = process_paths(self._src, is_local=True), process_paths(self._dest)
-
-        # 从远端下载文件到本地
-        if self._is_download:
-            src = self._src
-            dest = self._dest
-            text = f"从 {self.host_info} 下载 {self._src} 到本地 {self._dest} "
-        # 从本地上传文件到远端
-        else:
-            src = self._src
-            dest = f"{self.user_prefix}{self._dest}{pv}"
-            text = f"上传 {self._src} 到 {self.host_info} {self._dest} "
-
-        self._run_sync_command(src, dest, text)
+            src = process_paths(self._src, is_local=True)
+            dest_list = self._dest if isinstance(self._dest, list) else [self._dest]
+            for dest_item in dest_list:
+                dest_path = process_paths(dest_item)
+                self._src, self._dest = src, dest_path
+                dest = f"{self.user_prefix}{dest_path}{pv}"
+                text = f"上传 {src} 到 {self.host_info} {dest_path} "
+                self._run_sync_command(src, dest, text)
 
     def _run_sync_command(self, src: str, dest: str, text: str) -> None:
         """统一预览或执行同步命令，保留调试输出和中断处理。"""
