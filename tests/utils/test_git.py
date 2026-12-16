@@ -11,6 +11,7 @@
 """
 
 import os
+from pathlib import Path
 from unittest import mock
 
 import pytest
@@ -20,6 +21,11 @@ from plum_tools.utils.git import (
     check_repository_modify_status,
     check_repository_stash,
     get_current_branch_name,
+    normalize_remote_url,
+    parse_remote_config_output,
+    parse_remote_owner_repo,
+    read_repository_remotes,
+    select_repository_remote,
 )
 from plum_tools.utils.utils import cd
 from tests.common import make_temp_dir
@@ -108,3 +114,45 @@ def test_check_repository_stash(stash_output: str, result: bool) -> None:
             assert result == r
             assert output == stash_output
             m.assert_called_with("git stash list")
+
+
+@pytest.mark.parametrize(
+    "raw_url, expected",
+    [
+        ("git@gitlab.woqutech.com:product-ui/qdeploy.git", (("product-ui",), "qdeploy")),
+        ("https://gitlab.woqutech.com/group/sub/qdata-cloud.git", (("group", "sub"), "qdata-cloud")),
+        ("ssh://git@gitlab.woqutech.com:2222/team/repo.git", (("team",), "repo")),
+        ("https://github.com/only-repo.git", None),
+        ("/tmp/local-repo.git", None),
+        ("file:///tmp/local-repo.git", None),
+    ],
+)
+def test_parse_remote_owner_repo(raw_url: str, expected: tuple[tuple[str, ...], str] | None) -> None:
+    normalized = normalize_remote_url(raw_url, "/repo")
+    assert parse_remote_owner_repo(normalized) == expected
+
+
+def test_parse_remote_config_output_and_select_priority() -> None:
+    config_output = (
+        "remote.upstream.url\ngit@gitlab.woqutech.com:org/demo.git\0"
+        "remote.origin.url\ngit@gitlab.woqutech.com:product-ui/demo.git\0"
+        "remote.origin.pushurl\ngit@gitlab.woqutech.com:product-ui/demo.git\0"
+        "remote.broken.url\n   \0"
+    )
+    remotes, errors, matched = parse_remote_config_output(config_output, "/repo")
+    assert matched is True
+    assert errors == ["无法解析远程 broken 的地址"]
+    assert remotes == {
+        "upstream": ["gitlab.woqutech.com/org/demo"],
+        "origin": ["gitlab.woqutech.com/product-ui/demo"],
+    }
+    assert select_repository_remote(remotes) == ("origin", "gitlab.woqutech.com/product-ui/demo")
+    assert select_repository_remote(remotes, preferred="upstream") == ("upstream", "gitlab.woqutech.com/org/demo")
+    assert select_repository_remote(remotes, preferred="missing") == ("origin", "gitlab.woqutech.com/product-ui/demo")
+
+
+def test_read_repository_remotes_handles_missing_git(tmp_path: Path) -> None:
+    with mock.patch("plum_tools.utils.git.shutil.which", return_value=None):
+        remotes, errors = read_repository_remotes(tmp_path)
+    assert remotes == {}
+    assert errors == ["未找到 git 可执行文件"]

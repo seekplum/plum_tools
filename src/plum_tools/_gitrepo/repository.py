@@ -7,11 +7,14 @@ import subprocess
 from concurrent.futures import Future
 from pathlib import Path
 from threading import Lock
-from urllib.parse import unquote, urlsplit
 
 from plum_tools._gitrepo.constants import Status
 from plum_tools._gitrepo.models import GitScanError, Repository
 from plum_tools.utils.cli import run_process
+from plum_tools.utils.git import (  # noqa: F401  # pylint: disable=unused-import
+    normalize_remote_url,
+    parse_remote_config_output,
+)
 
 # 单个 Git 命令的超时秒数，也约束网络更新等待时间。
 _GIT_TIMEOUT = 30
@@ -60,59 +63,15 @@ def _git(path: str, *args: str, allowed_codes: tuple[int, ...] = (0,), local_his
     return result.stdout
 
 
-def normalize_remote_url(url: str, repo_path: str) -> str:
-    """规范化远程地址用于聚合；本地相对地址以 repo_path 解析，移除 URL 凭据。"""
-    url = url.strip()
-    if "://" in url:
-        parsed = urlsplit(url)
-        host = (parsed.hostname or "").lower()
-        path = unquote(parsed.path).rstrip("/")
-        if parsed.scheme == "file":
-            if host and host != "localhost":
-                return f"file://{host}{path}"
-            return str(Path(path).resolve())
-        if not host:
-            raise ValueError("远程 URL 缺少主机名")
-        port = parsed.port
-        default_port = {"ssh": 22, "http": 80, "https": 443, "git": 9418}.get(parsed.scheme)
-        if ":" in host:
-            host = f"[{host}]"
-        if port and port != default_port:
-            host = f"{host}:{port}"
-        return f"{host}/{path.removesuffix('.git').lstrip('/')}"
-    scp = re.fullmatch(r"(?:[^/@:\s]+@)?(\[[^]]+\]|[^/:\s]+):(.+)", url)
-    if scp:
-        host, path = scp.groups()
-        return f"{host.lower()}/{path.rstrip('/').removesuffix('.git').lstrip('/')}"
-    local_path = Path(url).expanduser()
-    if not local_path.is_absolute():
-        local_path = Path(repo_path) / local_path
-    # 本地路径保留 .git，避免将两个实际不同的目录错误合并。
-    return str(local_path.resolve())
-
-
 def _read_remotes(repo: Repository, config_output: str) -> bool:
     """解析 `config --null --get-regexp` 输出的 remote.<name>.url / pushurl，填充仓库远程信息。
 
     返回是否配置了任何 remote 键，供调用方区分「未配置远程」与「地址无效」。
     """
-    urls: dict[str, list[str]] = {}
-    matched = False
-    for item in config_output.split("\0"):
-        key, _, value = item.partition("\n")
-        match = re.fullmatch(r"remote\.(.+)\.(?:url|pushurl)", key) if key else None
-        if match is None:
-            continue
-        matched = True
-        name = match.group(1)
-        try:
-            if not value.strip():
-                raise ValueError("远程地址为空")
-            urls.setdefault(name, []).append(normalize_remote_url(value, repo.path))
-        except (OSError, RuntimeError, ValueError):
-            repo.errors.append(f"无法解析远程 {name} 的地址")
+    urls, errors, matched = parse_remote_config_output(config_output, repo.path)
+    repo.errors.extend(errors)
     for name in sorted(urls, key=lambda item: (item != "upstream", item != "origin", item)):
-        unique = list(dict.fromkeys(urls[name]))
+        unique = urls[name]
         if not unique:
             continue
         repo.remotes[name] = unique

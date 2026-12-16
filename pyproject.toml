@@ -57,6 +57,7 @@ pcompare = "plum_tools.cli.pcompare:main"
 agent_usage_report = "plum_tools.cli.agent_usage_report:main"
 pclean = "plum_tools.cli.pclean:main"
 pforkcheck = "plum_tools.cli.pforkcheck:main"
+pmerge = "plum_tools.cli.pmerge:main"
 
 [project.urls]
 Homepage = "https://github.com/seekplum/plum_tools"
