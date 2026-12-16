@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from enum import IntEnum, StrEnum
 
+from plum_tools.utils.enums import DocStrEnum
+
 
 class ExitCode(IntEnum):
     """pmeta 退出码约定。"""
@@ -27,6 +29,16 @@ class HookAction(StrEnum):
     """pmeta hook 子命令支持的动作。"""
 
     POST_CREATE = "post-create"
+
+
+class BranchAction(DocStrEnum):
+    """删除 worktree 集后主仓库分支的处理结果及中文说明。"""
+
+    DELETED = "deleted", "已删除"
+    PREVIEW = "preview", "预览将删除"
+    ABSENT = "absent", "主仓库已无该分支"
+    SKIPPED = "skipped", "跳过"
+    FAILED = "failed", "删除失败"
 
 
 META_YAML_NAME = ".meta.yaml"

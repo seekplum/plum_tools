@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from enum import IntEnum, StrEnum
 
+from plum_tools.utils.enums import DocStrEnum
+
 DEFAULT_PLAN_FILENAME = ".pmerge-plan.json"
 PLAN_VERSION = 1
 CONFIRM_WORD = "MERGE"
@@ -48,49 +50,27 @@ class OutputFormat(StrEnum):
     SHELL = "shell"
 
 
-class ShowStatus(StrEnum):
-    """show 预览的状态筛选模式。"""
+class ShowStatus(DocStrEnum):
+    """show 预览的状态筛选模式及展示名称。"""
 
-    ALL = "all"
-    MERGED = "merged"
-    ERRORS = "errors"
-
-
-SHOW_STATUS_LABELS: dict[ShowStatus, str] = {
-    ShowStatus.ALL: "全部",
-    ShowStatus.MERGED: "仅合并目录",
-    ShowStatus.ERRORS: "仅异常",
-}
+    ALL = "all", "全部"
+    MERGED = "merged", "仅合并目录"
+    ERRORS = "errors", "仅异常"
 
 
-class EntryKind(StrEnum):
-    """待迁移条目的文件系统类型。"""
+class EntryKind(DocStrEnum):
+    """待迁移条目的文件系统类型及展示名称。"""
 
-    DIR = "dir"
-    FILE = "file"
-    SYMLINK = "symlink"
-
-
-class ConflictKind(StrEnum):
-    """扫描阶段检测到的冲突类别。"""
-
-    DUPLICATE_SOURCE = "duplicate_source"
-    TARGET_EXISTS = "target_exists"
-    TARGET_PARENT_CONFLICT = "target_parent_conflict"
-    PATH_OVERLAP = "path_overlap"
-    SHALLOW_GIT_REPO = "shallow_git_repo"
+    DIR = "dir", "目录"
+    FILE = "file", "文件"
+    SYMLINK = "symlink", "软链接"
 
 
-CONFLICT_LABELS: dict[ConflictKind, str] = {
-    ConflictKind.DUPLICATE_SOURCE: "多源重名冲突",
-    ConflictKind.TARGET_EXISTS: "目标已存在",
-    ConflictKind.TARGET_PARENT_CONFLICT: "目标父路径冲突",
-    ConflictKind.PATH_OVERLAP: "迁移路径重叠",
-    ConflictKind.SHALLOW_GIT_REPO: "浅层 Git 仓库",
-}
+class ConflictKind(DocStrEnum):
+    """扫描阶段检测到的冲突类别及展示名称。"""
 
-ENTRY_KIND_LABELS: dict[EntryKind, str] = {
-    EntryKind.DIR: "目录",
-    EntryKind.FILE: "文件",
-    EntryKind.SYMLINK: "软链接",
-}
+    DUPLICATE_SOURCE = "duplicate_source", "多源重名冲突"
+    TARGET_EXISTS = "target_exists", "目标已存在"
+    TARGET_PARENT_CONFLICT = "target_parent_conflict", "目标父路径冲突"
+    PATH_OVERLAP = "path_overlap", "迁移路径重叠"
+    SHALLOW_GIT_REPO = "shallow_git_repo", "浅层 Git 仓库"

@@ -7,7 +7,7 @@ import os
 from pathlib import Path
 
 from plum_tools._cleanup.constants import (
-    CATEGORY_LABELS,
+    CATEGORIES,
     DEPENDENCIES,
     PROJECT_CATEGORIES,
     PROTECTED_NAMES,
@@ -347,7 +347,7 @@ def _validate_category_scope(args: argparse.Namespace, requested: set[str], pars
     if args.command == Command.PRUNE:
         available = PRUNE_CATEGORIES
     else:
-        available = PROJECT_CATEGORIES if args.root else set(CATEGORY_LABELS)
+        available = PROJECT_CATEGORIES if args.root else set(CATEGORIES)
     outside_scope = requested - available - {Category.ALL}
     if outside_scope:
         if args.command == Command.PRUNE:

@@ -155,6 +155,16 @@ uv run pre-commit run --all-files --show-diff-on-failure
 
 新增或修改某个模块时，优先在同名测试文件中补充测试；没有对应文件时按现有命名模式创建。
 
+### 枚举与展示文案
+
+`src/plum_tools/utils/enums.py` 提供带成员说明的 `DocStrEnum` 与 `DocIntEnum`：每个成员写成 `NAME = "value", "中文说明"`，通过 `member.desc` 取说明。
+
+- 需要同时提供「机器可读取值」和「中文/产品展示名」的枚举，一律继承二者之一，不要另外维护 `*_LABELS` / `*_DISPLAY_NAMES` 平行字典，也禁止用零散的字符串常量充当枚举（如 `ACTION_XXX = "..."`）。
+- 枚举作为 `choices` 给 argparse 时使用 `str(member)` 或 `member`；从字符串还原成员用 `EnumClass(value)`，说明保持 `desc` 只读。
+- `display_paths()` 这类递归归一化会把枚举实例降级成普通 `str`，在需要 `desc` 的地方要先还原成枚举。
+
+CLI 帮助与报告中的中文标签优先取 `member.desc`，避免同一条文案在枚举和字典里各写一份而漏项。
+
 ## 代码风格与工具配置要点
 
 - Black、isort、flake8、pylint、ruff 的行宽均按 120 处理。

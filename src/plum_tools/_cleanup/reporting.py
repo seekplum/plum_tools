@@ -13,7 +13,7 @@ from rich.table import Table
 from rich.text import Text
 from rich.tree import Tree
 
-from plum_tools._cleanup.constants import CATEGORY_LABELS, Command, PruneAction, SnapshotMode
+from plum_tools._cleanup.constants import CATEGORIES, Category, Command, PruneAction, SnapshotMode
 from plum_tools._cleanup.filesystem import display, format_reason, human_size, is_within
 from plum_tools._cleanup.models import Candidate, ToolTask
 from plum_tools.utils.printer import display_path, display_path_text, display_paths, emit_json
@@ -78,11 +78,11 @@ class CleanupReporter:
             return
         self._report_summary()
         ordered = self._sorted_candidates(self.state.candidates)
-        categories = list(CATEGORY_LABELS)
+        categories: list[Category] = list(CATEGORIES)
         if self.state.args.sort:
             categories = list(dict.fromkeys([item.category for item in ordered] + categories))
         for category in categories:
-            label = CATEGORY_LABELS[category]
+            label = category.desc
             candidates = [item for item in ordered if item.category == category]
             tasks = [task for task in self.state.tasks if task.category == category]
             if not candidates and not tasks:
@@ -131,14 +131,14 @@ class CleanupReporter:
         table.add_column("估算占用", justify="right", footer=size)
         if self.state.tasks:
             table.add_column("工具操作", justify="right", footer=str(len(self.state.tasks)))
-        for category, label in CATEGORY_LABELS.items():
+        for category in CATEGORIES:
             candidates = [item for item in self.state.candidates if item.category == category]
             tasks = [task for task in self.state.tasks if task.category == category]
             if not candidates and not tasks:
                 continue
             category_files, category_size = self._candidate_totals(candidates)
             row = [
-                label,
+                category.desc,
                 f"{len(candidates):,}",
                 category_files,
                 category_size,
@@ -158,10 +158,10 @@ class CleanupReporter:
         table = Table(header_style="bold cyan")
         table.add_column("类别")
         table.add_column("工具操作", justify="right")
-        for category, label in CATEGORY_LABELS.items():
+        for category in CATEGORIES:
             count = sum(task.category == category for task in self.state.tasks)
             if count:
-                table.add_row(label, str(count))
+                table.add_row(category.desc, str(count))
         if self.state.tasks:
             self.state.console.print(table)
         self.state.console.print(
@@ -194,7 +194,7 @@ class CleanupReporter:
         for note in dict.fromkeys(self.state.notes):
             if note.reason == "已保存清理计划":
                 continue
-            label = next((label for category, label in CATEGORY_LABELS.items() if note.reason == category), note.reason)
+            label = next((category.desc for category in CATEGORIES if note.reason == category), note.reason)
             groups.setdefault(label, []).append(display_path_text(note.description()))
         if groups:
             self.state.console.rule("跳过与说明", style="yellow")

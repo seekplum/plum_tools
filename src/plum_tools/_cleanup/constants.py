@@ -6,6 +6,7 @@ from enum import IntEnum
 from pathlib import Path
 
 from plum_tools.utils.compat import StrEnum
+from plum_tools.utils.enums import DocStrEnum
 
 
 class Command(StrEnum):
@@ -24,17 +25,17 @@ class PruneAction(StrEnum):
     RUN = "run"
 
 
-class Category(StrEnum):
+class Category(DocStrEnum):
     """清理类别及命令行中的全选值。"""
 
-    ALL = "all"
-    USER_CACHE = "user-cache"
-    SYSTEM_CACHE = "system-cache"
-    PROJECT_CACHE = "project-cache"
-    BUILD = "build"
-    DEPS = "deps"
-    TOOLS = "tools"
-    DOCKER = "docker"
+    ALL = "all", "全部"
+    USER_CACHE = "user-cache", "用户缓存与日志"
+    SYSTEM_CACHE = "system-cache", "系统缓存"
+    PROJECT_CACHE = "project-cache", "项目缓存"
+    BUILD = "build", "构建产物"
+    DEPS = "deps", "依赖环境"
+    TOOLS = "tools", "工具缓存"
+    DOCKER = "docker", "Docker 缓存"
 
 
 class Tool(StrEnum):
@@ -49,15 +50,11 @@ class Tool(StrEnum):
     GO = "go"
 
 
-class DockerTask(StrEnum):
-    """区分 Docker 镜像与构建缓存的原生清理任务。"""
+class DockerTask(DocStrEnum):
+    """区分 Docker 镜像与构建缓存的原生清理任务及展示名称。"""
 
-    IMAGES = "docker-images"
-    BUILD = "docker-build"
-
-
-# 任务标识保留在 JSON 中，终端使用中文名称。
-DOCKER_TASK_LABELS: dict[str, str] = {DockerTask.IMAGES: "Docker 悬空镜像", DockerTask.BUILD: "Docker 构建缓存"}
+    IMAGES = "docker-images", "Docker 悬空镜像"
+    BUILD = "docker-build", "Docker 构建缓存"
 
 
 class ProjectKind(StrEnum):
@@ -127,16 +124,8 @@ PLAN_OPTIONS = (
     "older_than",
     "fast_deps",
 )
-# 按展示顺序定义实际类别，all 仅用于参数展开。
-CATEGORY_LABELS = {
-    Category.USER_CACHE: "用户缓存与日志",
-    Category.SYSTEM_CACHE: "系统缓存",
-    Category.PROJECT_CACHE: "项目缓存",
-    Category.BUILD: "构建产物",
-    Category.DEPS: "依赖环境",
-    Category.TOOLS: "工具缓存",
-    Category.DOCKER: "Docker 缓存",
-}
+# 按展示顺序列出实际类别，all 仅用于参数展开。
+CATEGORIES = tuple(category for category in Category if category != Category.ALL)
 # 项目类别共用目录遍历，只扫描一次。
 PROJECT_CATEGORIES = {Category.PROJECT_CACHE, Category.BUILD, Category.DEPS}
 # 动态范围只能由原生工具当次查询和清理，不写入文件计划。

@@ -40,7 +40,7 @@ def main() -> None:
         type=FindMode,
         choices=list(FindMode),
         default=FindMode.THIRD_PARTY,
-        help="模块分类：std 标准库、3rd-party 第三方库、all 全部；默认 3rd-party",
+        help="模块分类：" + "、".join(f"{mode} {mode.desc}" for mode in FindMode) + f"；默认 {FindMode.THIRD_PARTY}",
     )
     parser.add_argument(
         "--project-dir",

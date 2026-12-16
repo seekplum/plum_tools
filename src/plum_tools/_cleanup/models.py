@@ -8,11 +8,10 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from plum_tools._cleanup.constants import (
-    CATEGORY_LABELS,
     DEPENDENCIES,
-    DOCKER_TASK_LABELS,
     PROJECT_CATEGORIES,
     Category,
+    DockerTask,
     SnapshotMode,
 )
 from plum_tools._cleanup.filesystem import display, query_text
@@ -114,7 +113,7 @@ class Candidate:  # pylint: disable=too-many-instance-attributes
             or item.root == Path("/")
             or (item.category not in PROJECT_CATEGORIES and item.root == Path.home().resolve())
             or (item.repository and item.repository not in item.path.parents)
-            or item.category not in CATEGORY_LABELS
+            or item.category == Category.ALL
             or not all(isinstance(value, str) for value in (item.reason, item.rebuild))
             or not valid_snapshot
         ):
@@ -244,8 +243,11 @@ class ToolTask:  # pylint: disable=too-many-instance-attributes
 
     @property
     def display_name(self) -> str:
-        """返回终端展示名称，保留工具产品名和原始任务标识。"""
-        return DOCKER_TASK_LABELS.get(self.name, self.name)
+        """返回终端展示名称，Docker 任务取枚举说明，其余保留原始工具任务标识。"""
+        try:
+            return DockerTask(self.name).desc
+        except ValueError:
+            return self.name
 
 
 def _builder_field_target(

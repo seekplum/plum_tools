@@ -10,7 +10,7 @@ from rich.console import Console
 from rich.text import Text
 from rich.tree import Tree
 
-from plum_tools._ide_recent.constants import APP_DISPLAY_NAMES, AppName
+from plum_tools._ide_recent.constants import AppName
 from plum_tools._ide_recent.models import PathRule, TargetResult
 from plum_tools.utils.printer import ReportStyle, display_path, emit_json
 
@@ -51,7 +51,7 @@ def build_json_report(
 
 
 def _render_result_tree(result: TargetResult) -> Tree:
-    app_label = APP_DISPLAY_NAMES[result.app]
+    app_label = result.app.desc
     header = Text()
     header.append(f"[{app_label}] ", style=ReportStyle.TITLE)
     header.append(display_path(result.path), style=ReportStyle.PATH)
@@ -92,7 +92,7 @@ def render_report(
     out = console or Console()
     mode_text = "执行写入" if apply else "预览模式（未修改任何文件）"
     out.print(f"[bold cyan]IDE / AI 工具历史与配置路径替换 — {mode_text}[/bold cyan]")
-    out.print(f"  目标应用: {', '.join(APP_DISPLAY_NAMES[app] for app in apps)}")
+    out.print(f"  目标应用: {', '.join(app.desc for app in apps)}")
     out.print(
         "  路径映射: " + ", ".join(f"{display_path(rule.old_abs)} -> {display_path(rule.new_abs)}" for rule in rules)
     )

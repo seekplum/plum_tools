@@ -5,6 +5,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from enum import IntEnum, StrEnum
 
+from plum_tools.utils.enums import DocStrEnum
+
 RECENT_STORAGE_KEY = "history.recentlyOpenedPathsList"
 TRUST_STORAGE_KEY = "content.trust.model.key"
 SQLITE_TARGET_KEYS: tuple[str, ...] = (RECENT_STORAGE_KEY, TRUST_STORAGE_KEY)
@@ -98,17 +100,17 @@ class ExitCode(IntEnum):
     USAGE = 2
 
 
-class AppName(StrEnum):
-    """支持替换路径记录的 IDE 与 AI 工具。"""
+class AppName(DocStrEnum):
+    """支持替换路径记录的 IDE 与 AI 工具及展示名称。"""
 
-    VSCODE = "vscode"
-    VSCODE_INSIDERS = "vscode-insiders"
-    CURSOR = "cursor"
-    CLAUDE = "claude"
-    CODEX = "codex"
-    ANTIGRAVITY = "antigravity"
-    ATUIN = "atuin"
-    ALL = "all"
+    VSCODE = "vscode", "VS Code"
+    VSCODE_INSIDERS = "vscode-insiders", "VS Code Insiders"
+    CURSOR = "cursor", "Cursor"
+    CLAUDE = "claude", "Claude Code"
+    CODEX = "codex", "Codex"
+    ANTIGRAVITY = "antigravity", "Antigravity"
+    ATUIN = "atuin", "Atuin"
+    ALL = "all", "全部"
 
 
 @dataclass(frozen=True)
@@ -156,16 +158,6 @@ IDE_SPECS: dict[AppName, AppSpec] = {
 
 # 保留旧别名以兼容外部引用。
 APP_SPECS = IDE_SPECS
-
-APP_DISPLAY_NAMES: dict[AppName, str] = {
-    AppName.VSCODE: "VS Code",
-    AppName.VSCODE_INSIDERS: "VS Code Insiders",
-    AppName.CURSOR: "Cursor",
-    AppName.CLAUDE: "Claude Code",
-    AppName.CODEX: "Codex",
-    AppName.ANTIGRAVITY: "Antigravity",
-    AppName.ATUIN: "Atuin",
-}
 
 CONCRETE_APPS: tuple[AppName, ...] = (
     AppName.VSCODE,

@@ -14,9 +14,6 @@ from rich.text import Text
 from rich.tree import Tree
 
 from plum_tools._pmerge.constants import (
-    CONFLICT_LABELS,
-    ENTRY_KIND_LABELS,
-    SHOW_STATUS_LABELS,
     EntryKind,
     OutputFormat,
     PlanMode,
@@ -242,7 +239,7 @@ def build_json_report(
         "conflicts": [
             {
                 "kind": str(conflict.kind),
-                "label": CONFLICT_LABELS[conflict.kind],
+                "label": conflict.kind.desc,
                 "rel_path": conflict.rel_path,
                 "dst": display_path(conflict.dst),
                 "sources": [display_path(src) for src in conflict.sources],
@@ -296,7 +293,7 @@ def _print_overview(
         if prefixes:
             parts.append(f"路径={', '.join(prefixes)}")
         if report_filter.status != ShowStatus.ALL:
-            parts.append(f"状态={SHOW_STATUS_LABELS[report_filter.status]}")
+            parts.append(f"状态={report_filter.status.desc}")
         console.print(f"  筛选条件: {'；'.join(parts)}")
     if report_filter.status != ShowStatus.ERRORS:
         _print_item_summary(console, plan, items)
@@ -334,7 +331,7 @@ def _format_item_label(item: MoveItem, name: str, target_depth: int, mode: PlanM
         label.append(name, style="white")
 
     if mode != PlanMode.NORMALIZE and item.depth < target_depth:
-        label.append(f"  [浅层 {ENTRY_KIND_LABELS[item.kind]}]", style=ReportStyle.ISSUE)
+        label.append(f"  [浅层 {item.kind.desc}]", style=ReportStyle.ISSUE)
     source_hint = display_path(item.src) if mode == PlanMode.NORMALIZE else display_path(item.src_root)
     label.append(f"  ← {source_hint}", style="dim")
     return label
@@ -387,7 +384,7 @@ def _build_move_tree(
 def _format_conflict_label(conflict: Conflict, name: str) -> Text:
     label = Text()
     label.append(name, style=ReportStyle.ERROR)
-    label.append(f"  [{CONFLICT_LABELS[conflict.kind]}]", style=f"bold {ReportStyle.ERROR}")
+    label.append(f"  [{conflict.kind.desc}]", style=f"bold {ReportStyle.ERROR}")
     label.append(f"  {conflict.message}", style=ReportStyle.ISSUE)
     return label
 
@@ -438,7 +435,7 @@ def build_shell_script(
     if prefixes:
         lines.append(f"# 路径筛选: {', '.join(prefixes)}")
     if flt.status != ShowStatus.ALL:
-        lines.append(f"# 状态筛选: {SHOW_STATUS_LABELS[flt.status]}")
+        lines.append(f"# 状态筛选: {flt.status.desc}")
     if errors:
         lines.append("# 警告: 复核发现以下异常，请处理后再执行:")
         lines.extend(f"#   - {err}" for err in errors)

@@ -5,19 +5,23 @@ import os
 import sys
 import typing as t
 from dataclasses import dataclass, field
-from enum import StrEnum
 from pathlib import Path
 
 from rich.progress import Progress
+
+from plum_tools.utils.enums import DocStrEnum
 
 # 使用当前 Python 解释器提供的标准库模块集合。
 STD_LIB_MODULE_NAMES = sys.stdlib_module_names
 
 
-class FindMode(StrEnum):
-    STD = "std"  # 标准库
-    ALL = "all"  # 所有库
-    THIRD_PARTY = "3rd-party"  # 第三方库。这个会把项目本身的包也包含进来
+class FindMode(DocStrEnum):
+    """模块分类及中文说明。"""
+
+    STD = "std", "标准库"
+    ALL = "all", "所有库"
+    # 第三方库，同时也包含项目自身的包
+    THIRD_PARTY = "3rd-party", "第三方库"
 
 
 # 保存去重前的导入语句信息及模块分类。

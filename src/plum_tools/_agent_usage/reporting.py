@@ -9,7 +9,7 @@ from rich import box
 from rich.console import Console
 from rich.table import Table
 
-from plum_tools._agent_usage.models import CLIENT_LABELS, Client, Kind, display_time, later, observed
+from plum_tools._agent_usage.models import CLIENTS, Client, Kind, display_time, later, observed
 from plum_tools.utils.sorting import SortField, sort_items
 
 # count 与 time 使用各类别实际展示的次数和时间，其余字段保留原始统计口径。
@@ -106,7 +106,7 @@ def print_rich_coverage(console: Console, report: dict) -> None:
                 console.print("OpenCode: 尚无本地数据库")
         else:
             console.print(
-                f"{CLIENT_LABELS[client]}：{stats['files']} 个日志 · 无效行 {stats['invalid_lines']} · "
+                f"{client.desc}：{stats['files']} 个日志 · 无效行 {stats['invalid_lines']} · "
                 f"不可读 {stats['unreadable_files']}"
             )
             console.print(f"  时间（北京）: {display_time(stats['first'])} 至 {display_time(stats['last'])}")
@@ -164,10 +164,11 @@ def print_rich(report: dict, sort: list[SortField] | None = None) -> None:
     """按技能、MCP 和命令分组展示使用证据。"""
 
     console = Console()
-    clients = tuple(report["clients"])
+    # report 可能来自 display_paths 之类的路径归一化，先把客户端字符串还原成枚举才能取展示名
+    clients = tuple(Client(client) for client in report["clients"])
     client_columns = {
-        Kind.SKILL: tuple("Codex 推断" if client == Client.CODEX else CLIENT_LABELS[client] for client in clients),
-        Kind.MCP: tuple(CLIENT_LABELS[client] for client in clients),
+        Kind.SKILL: tuple("Codex 推断" if client == Client.CODEX else client.desc for client in clients),
+        Kind.MCP: tuple(client.desc for client in clients),
     }
     groups = (
         (
@@ -203,7 +204,7 @@ def print_rich(report: dict, sort: list[SortField] | None = None) -> None:
         for column in columns:
             numeric = column in (
                 "调用",
-                *CLIENT_LABELS.values(),
+                *(client.desc for client in CLIENTS),
                 "Codex 推断",
                 "展开",
                 "归因会话",

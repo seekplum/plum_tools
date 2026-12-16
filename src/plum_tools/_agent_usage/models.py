@@ -6,16 +6,17 @@ import re
 from datetime import datetime, timedelta, timezone
 
 from plum_tools.utils.compat import StrEnum
+from plum_tools.utils.enums import DocStrEnum
 
 
-class Client(StrEnum):
-    """报告支持的客户端标识及全选参数。"""
+class Client(DocStrEnum):
+    """报告支持的客户端标识、全选参数及展示名称。"""
 
-    ALL = "all"
-    CLAUDE = "claude"
-    CODEX = "codex"
-    OPENCODE = "opencode"
-    ANTIGRAVITY = "antigravity"
+    ALL = "all", "全部"
+    CLAUDE = "claude", "Claude"
+    CODEX = "codex", "Codex"
+    OPENCODE = "opencode", "OpenCode"
+    ANTIGRAVITY = "antigravity", "Antigravity"
 
 
 class Kind(StrEnum):
@@ -46,13 +47,6 @@ class ReportMode(StrEnum):
 CLIENTS = tuple(client for client in Client if client != Client.ALL)
 # 默认统计 Claude 和 Codex。
 DEFAULT_CLIENTS = (Client.CLAUDE, Client.CODEX, Client.ANTIGRAVITY)
-# 产品名在表头和日志来源中使用统一大小写。
-CLIENT_LABELS = {
-    Client.CLAUDE: "Claude",
-    Client.CODEX: "Codex",
-    Client.OPENCODE: "OpenCode",
-    Client.ANTIGRAVITY: "Antigravity",
-}
 # 各客户端独有的技能目录。
 SKILL_DIRS = {
     Client.CLAUDE: ".claude/skills",

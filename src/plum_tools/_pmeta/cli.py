@@ -20,8 +20,8 @@ HELP_EPILOG = """示例:
   pmeta workspace fix-miniapp-relaunch -o   # 直接切换并用 code 打开
   pmeta workspace --from-payload            # 从 post-create hook stdin payload 更新
   pmeta remove                              # 交互式模糊搜索并多选删除 worktree 集（别名 rm）
-  pmeta rm set-a set-b --force              # 强制删除多个指定的 worktree 集
-  pmeta rm --dry-run                        # 预览将要删除的 worktree 集，不实际执行
+  pmeta rm set-a set-b --force              # 强制删除多个指定的 worktree 集，并强制删除主仓库对应分支
+  pmeta rm --dry-run                        # 预览将要删除的 worktree 集与分支，不实际执行
   pmeta vscode-settings                     # 生成/更新 .vscode/settings.json
   pmeta link-env < payload.json             # 软链主 checkout 中被 git 忽略的环境文件
   pmeta hook post-create < payload.json     # 执行完整的 post-create hook（软链 + 更新 workspace）
@@ -98,13 +98,14 @@ def _add_remove_arguments(parser: argparse.ArgumentParser) -> None:
         "--force",
         "-f",
         action="store_true",
-        help="强制删除包含未提交修改的 worktree 集（透传 --force 给 meta）",
+        help="强制删除包含未提交修改的 worktree 集，并强制删除主仓库中未合并的对应分支"
+        "（透传 --force 给 meta，分支删除由 git branch -d 改为 -D）",
     )
     parser.add_argument(
         "--dry-run",
         "-n",
         action="store_true",
-        help="仅预览删除操作，不实际删除 worktree",
+        help="仅预览删除操作，不实际删除 worktree 与主仓库分支",
     )
     parser.add_argument(
         "--yes",

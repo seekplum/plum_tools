@@ -38,11 +38,11 @@ def _format_dependencies(modules: list[dict[str, str]], export_format: str) -> s
 
 def _print_compact_modules(console: Console, modules: list[dict[str, str]]) -> None:
     console.print(Text("导入模块", style="bold"))
-    for mode, label in ((FindMode.STD, "标准库"), (FindMode.THIRD_PARTY, "第三方库")):
+    for mode in (FindMode.STD, FindMode.THIRD_PARTY):
         group = [module for module in modules if module["mode"] == mode]
         if not group:
             continue
-        console.print(Text(f"{label}（{len(group)}）", style="bold cyan"))
+        console.print(Text(f"{mode.desc}（{len(group)}）", style="bold cyan"))
         print_columns(
             console,
             [
@@ -73,7 +73,7 @@ def _print_results(
             table.add_row(
                 Text(module["name"]),
                 Text(module["package_name"]),
-                Text("标准库" if module["mode"] == FindMode.STD else "第三方库"),
+                Text(FindMode(module["mode"]).desc),
             )
         console.print(table)
     if report.errors:
