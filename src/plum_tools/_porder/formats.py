@@ -20,6 +20,7 @@ from plum_tools._porder.constants import (
     STRIPPABLE_SUFFIXES,
     ConfigFormat,
 )
+from plum_tools._porder.jsonc import reorder_jsonc
 
 _INI_SECTION_RE = re.compile(r"^\s*\[(.+?)\]\s*(?:[#;].*)?$")
 _INI_KV_RE = re.compile(r"^\s*([^=:\s][^=:]*?)\s*[=:]")
@@ -441,8 +442,13 @@ def _reorder_env(target_text: str, template_text: str) -> str:
 
 
 def _reorder_json(target_text: str, template_text: str, indent: int | None = None) -> str:
-    tmpl_data = json.loads(template_text)
-    targ_data = json.loads(target_text)
+    try:
+        tmpl_data = json.loads(template_text)
+        targ_data = json.loads(target_text)
+    except ValueError:
+        # JSONC（VS Code settings.json 等）走无损重排，保留注释与原始缩进，故不适用 --indent。
+        return reorder_jsonc(target_text, template_text)
+
     sorted_data = reorder_by_template(targ_data, tmpl_data)
     effective_indent: int | str = (
         indent
