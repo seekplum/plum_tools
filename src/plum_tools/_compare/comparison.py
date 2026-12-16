@@ -80,13 +80,14 @@ def _remote_output(host: str, path: str, options: dict) -> str:
     return process.stdout
 
 
-def _scan_remote(
+def _scan_remote(  # pylint: disable=too-many-arguments
     host: str,
     path: str,
     exclude_names: Sequence[str] = (),
     exclude_paths: Sequence[str] = (),
     default_excludes: bool = True,
     max_depth: int | None = None,
+    include_names: Sequence[str] = (),
 ) -> dict[Path, Entry]:
     output = _remote_output(
         host,
@@ -95,6 +96,7 @@ def _scan_remote(
             "exclude_names": list(exclude_names),
             "exclude_paths": list(exclude_paths),
             "default_excludes": default_excludes,
+            "include_names": list(include_names),
             "max_depth": max_depth,
         },
     )
@@ -135,23 +137,29 @@ def _result(entries: tuple[Entry | None, ...], groups: tuple[int, ...]) -> Compa
     )
 
 
-def _load_trees(
+def _load_trees(  # pylint: disable=too-many-arguments
     paths: Sequence[str | Path],
     exclude_names: Sequence[str] = (),
     exclude_paths: Sequence[str] = (),
     default_excludes: bool = True,
     max_depth: int | None = None,
+    include_names: Sequence[str] = (),
 ) -> list[dict[Path, Entry]]:
     if len(paths) < 2:
         raise ValueError("至少需要两个路径")
     if max_depth is not None and (isinstance(max_depth, bool) or not isinstance(max_depth, int) or max_depth < 1):
         raise ValueError("比较深度必须是大于等于 1 的整数")
-    remote.exclusion_matcher(exclude_names, exclude_paths)
+    resolved_names = remote.resolve_exclude_names(
+        exclude_names, default_excludes=default_excludes, include_names=include_names
+    )
+    remote.exclusion_matcher(resolved_names, exclude_paths)
     trees = []
     for path in paths:
         remote_path = _split_remote(path)
         if remote_path is not None:
-            trees.append(_scan_remote(*remote_path, exclude_names, exclude_paths, default_excludes, max_depth))
+            trees.append(
+                _scan_remote(*remote_path, exclude_names, exclude_paths, default_excludes, max_depth, include_names)
+            )
         else:
             root = remote.read_entry(Path(path).expanduser().absolute())
             trees.append(
@@ -160,6 +168,7 @@ def _load_trees(
                     exclude_names=exclude_names,
                     exclude_paths=exclude_paths,
                     default_excludes=default_excludes,
+                    include_names=include_names,
                     max_depth=max_depth,
                 )
             )
@@ -168,17 +177,18 @@ def _load_trees(
     return trees
 
 
-def compare_paths(
+def compare_paths(  # pylint: disable=too-many-arguments
     paths: Sequence[str | Path],
     *,
     exclude_names: Sequence[str] = (),
     exclude_paths: Sequence[str] = (),
     default_excludes: bool = True,
+    include_names: Sequence[str] = (),
     max_depth: int | None = None,
     ignore_case: bool = False,
 ) -> list[Comparison]:
     """按排除规则及可选深度比较路径并返回结果；ignore_case 忽略相对路径大小写，重名时报错。"""
-    trees = _load_trees(paths, exclude_names, exclude_paths, default_excludes, max_depth)
+    trees = _load_trees(paths, exclude_names, exclude_paths, default_excludes, max_depth, include_names)
     if not ignore_case:
         return _compare_trees(trees)
     folded, original_paths = _casefold_trees(trees)

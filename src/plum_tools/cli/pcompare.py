@@ -44,9 +44,10 @@ def main() -> None:
         "  pcompare ./old ./new --json | jq -r '.entries[] | select(.identical) | .path'\n"
         f"  pcompare ./old ./new --show {ShowMode.ALL} --display-depth 2\n"
         "  pcompare ./old ./new --quick\n"
+        "  pcompare ./old ./new --include-name .venv .ruff_cache\n"
         "  pcompare ./old ./new -L 3 --no-default-excludes\n\n"
         "比较多个 Git 仓库根目录时，显示 HEAD 提交时间、最新标记及各输入之间的提交关系。\n"
-        "待比较路径放在 --exclude-name、--exclude-path 和 --sort 等列表型选项之前。\n"
+        "待比较路径放在 --exclude-name、--exclude-path、--include-name 和 --sort 等列表型选项之前。\n"
         "目录递归比较，文件按内容比较，符号链接仅比较链接目标。\n"
         "远端路径使用 [user@]host:path，支持 SSH 别名；远端需要 Python 3.9+。\n"
         "退出码：" + "，".join(f"{code} {code.desc}" for code in CompareExitCode) + "。"
@@ -90,6 +91,15 @@ def main() -> None:
         help="按根目录内相对路径排除，支持通配符（** 跨层）或 re: 正则完整匹配，多个规则用空格分隔",
     )
     parser.add_argument(
+        "--include-name",
+        "--include",
+        dest="include_name",
+        nargs="+",
+        default=[],
+        metavar="名称",
+        help="取消指定名称的默认排除，可指定多个并用空格分隔",
+    )
+    parser.add_argument(
         "--no-default-excludes",
         dest="default_excludes",
         action="store_false",
@@ -109,6 +119,7 @@ def main() -> None:
                 exclude_names=args.exclude_name,
                 exclude_paths=args.exclude_path,
                 default_excludes=args.default_excludes,
+                include_names=args.include_name,
                 max_depth=max_depth,
                 ignore_case=args.ignore_case,
             )
@@ -132,6 +143,7 @@ def main() -> None:
                     "exclude_names": args.exclude_name,
                     "exclude_paths": args.exclude_path,
                     "default_excludes": args.default_excludes,
+                    "include_names": args.include_name,
                     "max_depth": max_depth,
                     "ignore_case": args.ignore_case,
                     "display_depth": args.display_depth,

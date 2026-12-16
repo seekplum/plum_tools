@@ -11,7 +11,7 @@ from typing import Any
 import tomlkit
 import yaml
 from tomlkit.container import Container, OutOfOrderTableProxy
-from tomlkit.items import AoT, Comment, InlineTable, Item, Key, Table, Whitespace
+from tomlkit.items import AoT, Array, Comment, InlineTable, Item, Key, Null, Table, Whitespace
 
 from plum_tools._porder.constants import (
     DEFAULT_JSON_INDENT,
@@ -170,11 +170,34 @@ def _reorder_toml_inline_table(target: InlineTable, template: dict[Any, Any]) ->
 
     for key, tmpl_val in template.items():
         if key in target:
-            reordered[key] = reorder_by_template(target[key], tmpl_val)
+            reordered_val = reorder_by_template(target[key], tmpl_val)
+            if isinstance(reordered_val, Array):
+                reordered_val.multiline(False)
+            reordered[key] = reordered_val
     for key, targ_val in target.items():
         if key not in reordered:
             reordered[key] = targ_val
     return reordered
+
+
+def _reorder_toml_array(target: Array, template: list[Any]) -> Array:
+    """重排 tomlkit Array 元素并统一输出为每行一个元素。"""
+    items: list[Item] = []
+    value_idx = 0
+    for group in target._value:  # pylint: disable=protected-access
+        if group.indent is not None:
+            items.append(group.indent)
+        if group.value is not None and not isinstance(group.value, Null):
+            value = group.value
+            if value_idx < len(template):
+                value = reorder_by_template(value, template[value_idx])
+            items.append(value if isinstance(value, Item) else tomlkit.item(value))
+            value_idx += 1
+        if group.comma is not None:
+            items.append(group.comma)
+        if group.comment is not None:
+            items.append(group.comment)
+    return Array(items, target.trivia, multiline=True)
 
 
 def _reorder_toml_table(target: Table, template: dict[Any, Any]) -> Table:
@@ -226,6 +249,9 @@ def reorder_by_template(target: Any, template: Any) -> Any:
 
     if isinstance(target, AoT) and isinstance(template, list):
         return _reorder_toml_aot(target, template)
+
+    if isinstance(target, Array) and isinstance(template, list):
+        return _reorder_toml_array(target, template)
 
     if isinstance(target, list) and isinstance(template, list):
         return [

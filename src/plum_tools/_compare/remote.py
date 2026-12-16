@@ -40,6 +40,7 @@ DEFAULT_EXCLUDE_NAMES = (
     "__pycache__",
     ".mypy_cache",
     ".pytest_cache",
+    ".ruff_cache",
 )
 
 
@@ -219,6 +220,18 @@ def exclusion_matcher(exclude_names: Sequence[str], exclude_paths: Sequence[str]
     return matches
 
 
+def resolve_exclude_names(
+    exclude_names: Sequence[str] = (),
+    *,
+    default_excludes: bool = True,
+    include_names: Sequence[str] = (),
+) -> tuple[str, ...]:
+    """合并显式排除与默认排除，并移除 include_names 中取消默认排除的名称。"""
+    included, _ = exclusion_rules(include_names, ())
+    defaults = tuple(name for name in DEFAULT_EXCLUDE_NAMES if name not in included) if default_excludes else ()
+    return (*exclude_names, *defaults)
+
+
 def scan(
     root: Entry,
     hash_files: bool = False,
@@ -226,12 +239,13 @@ def scan(
     exclude_names: Sequence[str] = (),
     exclude_paths: Sequence[str] = (),
     default_excludes: bool = True,
+    include_names: Sequence[str] = (),
     max_depth: int | None = None,
 ) -> dict[Path, Entry]:
     """按排除规则及可选深度扫描，返回条目映射，可同时计算文件摘要；根目录为第 0 层。"""
     if max_depth is not None and (isinstance(max_depth, bool) or not isinstance(max_depth, int) or max_depth < 1):
         raise ValueError("比较深度必须是大于等于 1 的整数")
-    names = (*exclude_names, *(DEFAULT_EXCLUDE_NAMES if default_excludes else ()))
+    names = resolve_exclude_names(exclude_names, default_excludes=default_excludes, include_names=include_names)
     is_excluded = exclusion_matcher(names, exclude_paths)
     if root.kind == EntryKind.DIRECTORY:
         root = replace(root, git_head=read_git_head(root.path))

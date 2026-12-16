@@ -1173,3 +1173,39 @@ def test_collect_repositories_handles_keyboard_interrupt() -> None:
         # 应调用 cancel_current 和 future.cancel
         mock_cancel.assert_called_once()
         assert mock_future.cancel.called
+
+
+def test_iter_repositories_descends_into_meta_workspace(tmp_path: Path) -> None:
+    """meta 容器仓库（含 .meta.yaml 文件）自身被发现且继续下钻子仓库，普通仓库仍停止下钻。"""
+    meta_root = tmp_path / "workspace"
+    (meta_root / ".git").mkdir(parents=True)
+    (meta_root / ".meta.yaml").write_text("projects: {}\n", encoding="utf-8")
+
+    # 一级子仓库与深层子仓库
+    child_a = meta_root / "app-a"
+    (child_a / ".git").mkdir(parents=True)
+    # 普通子仓库内的嵌套克隆仍应被跳过
+    (child_a / "nested" / ".git").mkdir(parents=True)
+
+    child_b = meta_root / "frontend" / "web"
+    (child_b / ".git").mkdir(parents=True)
+
+    # 嵌套 meta 容器仓库及其子仓库
+    nested_meta = meta_root / "sub-meta"
+    (nested_meta / ".git").mkdir(parents=True)
+    (nested_meta / ".meta.yaml").write_text("projects: {}\n", encoding="utf-8")
+    nested_child = nested_meta / "service"
+    (nested_child / ".git").mkdir(parents=True)
+
+    # 普通仓库里名为 .meta.yaml 的目录不算 meta 容器标记
+    normal_repo = tmp_path / "normal"
+    (normal_repo / ".git").mkdir(parents=True)
+    (normal_repo / ".meta.yaml").mkdir()
+    (normal_repo / "inner" / ".git").mkdir(parents=True)
+
+    errors: list[DirectoryScanError] = []
+    discovered = sorted(iter_repositories([str(tmp_path)], errors))
+    assert errors == []
+    assert discovered == sorted(
+        str(path.resolve()) for path in (meta_root, child_a, child_b, nested_meta, nested_child, normal_repo)
+    )

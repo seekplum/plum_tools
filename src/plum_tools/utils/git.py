@@ -15,6 +15,7 @@ from __future__ import annotations
 import os
 import re
 import shutil
+import stat
 import subprocess
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
@@ -23,9 +24,18 @@ from plum_tools.utils.cli import run_process
 from plum_tools.utils.constants import GitCommand
 from plum_tools.utils.utils import cd, run_cmd
 
+META_WORKSPACE_FILE = ".meta.yaml"
 _GIT_REMOTE_TIMEOUT = 30
 _REMOTE_CONFIG_KEY_RE = re.compile(r"remote\.(.+)\.(?:url|pushurl)")
 _SCP_REMOTE_RE = re.compile(r"(?:[^/@:\s]+@)?(\[[^]]+\]|[^/:\s]+):(.+)")
+
+
+def is_meta_workspace(path: Path) -> bool:
+    """判断目录是否为 meta 多仓库工作区根目录（存在普通文件 .meta.yaml）。"""
+    try:
+        return stat.S_ISREG((path / META_WORKSPACE_FILE).lstat().st_mode)
+    except OSError:
+        return False
 
 
 def get_current_branch_name() -> str:

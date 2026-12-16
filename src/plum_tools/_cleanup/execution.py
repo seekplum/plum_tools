@@ -99,7 +99,7 @@ class CleanupExecutor:
                 if parent not in contexts:
                     contexts[parent] = repository_at(parent)
                 current = contexts[parent]
-                if (current.root if current else None) != item.repository:
+                if (current.root if current else None) != item.repository or (current and current.is_meta_workspace):
                     raise ValueError(f"所属 Git 仓库已变化: {display(item.path)}")
                 if item.category in PROJECT_CATEGORIES:
                     project = self.scanner.resolve_project(item, projects)

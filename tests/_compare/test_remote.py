@@ -320,3 +320,24 @@ def test_main_raises_on_low_python_version(monkeypatch: pytest.MonkeyPatch, caps
 
     assert exc_info.value.code == 2
     assert "Python 3.9" in capsys.readouterr().err
+
+
+def test_scan_include_names_cancels_selected_default_excludes(tmp_path: Path) -> None:
+    """include_names 仅取消指定的默认忽略项，其余默认忽略项仍生效。"""
+    root = tmp_path / "root"
+    for name in (".ruff_cache", ".pytest_cache", ".mypy_cache"):
+        (root / name).mkdir(parents=True)
+        (root / name / "state").write_bytes(b"1")
+
+    default_entries = scan(read_entry(root))
+    assert Path(".ruff_cache") not in default_entries
+    assert Path(".pytest_cache") not in default_entries
+    assert Path(".mypy_cache") not in default_entries
+
+    partial_entries = scan(read_entry(root), include_names=(".ruff_cache", ".mypy_cache"))
+    assert Path(".ruff_cache/state") in partial_entries
+    assert Path(".mypy_cache/state") in partial_entries
+    assert Path(".pytest_cache") not in partial_entries
+
+    with pytest.raises(ValueError, match="排除名称必须是单个目录名或文件名"):
+        scan(read_entry(root), include_names=("a/b",))

@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 
 import pytest
+import tomlkit
 
 from plum_tools._porder.constants import ConfigFormat
 from plum_tools._porder.formats import detect_format, detect_json_indent, process_content
@@ -110,6 +111,22 @@ def test_process_toml_inline_table_and_aot() -> None:
     result = process_content(target, template, ConfigFormat.TOML)
     assert result.index("y = 10") < result.index("x = 20") < result.index("z = 30")
     assert result.index('name = "b"') < result.index("id = 2")
+
+
+def test_process_toml_arrays_use_one_element_per_line() -> None:
+    template = 'items = ["a", "b", "c"]\nrows = [{ a = 1, b = 2 }]\n'
+    target = 'items = ["c", "a", "b"]\nrows = [{ b = 20, a = 10 }]\n'
+
+    result = process_content(target, template, ConfigFormat.TOML)
+    assert result == ('items = [\n    "c",\n    "a",\n    "b",\n]\nrows = [\n    {a = 10, b = 20},\n]\n')
+    assert tomlkit.parse(result)["items"] == ["c", "a", "b"]
+
+    # 行内表中的数组需保持单行，否则会生成非法 TOML
+    inline_template = "point = { x = [1, 2], y = 2 }\n"
+    inline_target = "point = { x = [2, 1], y = 3 }\n"
+    inline_result = process_content(inline_target, inline_template, ConfigFormat.TOML)
+    assert "point = {x = [2, 1], y = 3}\n" == inline_result
+    assert tomlkit.parse(inline_result)["point"]["x"] == [2, 1]
 
 
 def test_process_yaml_single_and_multi_document() -> None:

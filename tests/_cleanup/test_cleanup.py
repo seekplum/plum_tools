@@ -3034,3 +3034,90 @@ def test_go_prune_revalidates_module_cache_setting(tmp_path: Path) -> None:
     ):
         with pytest.raises(ValueError, match="工具范围或引擎身份已变化"):
             CleanupExecutor(state, scanner.inspector, mock.MagicMock()).revalidate_task(state.tasks[0])
+
+
+@pytest.mark.parametrize("scan_from_meta_root", [False, True])
+def test_scan_projects_descends_into_meta_workspace_and_protects_root(
+    tmp_path: Path, scan_from_meta_root: bool
+) -> None:
+    """meta 容器仓库允许穿透发现子仓库，同时绝不清理容器层级本身也不向子仓库泄漏项目配置。"""
+    meta_root = tmp_path / "workspace"
+    (meta_root / ".git").mkdir(parents=True)
+    (meta_root / ".meta.yaml").write_text("projects: {}\n", encoding="utf-8")
+    # 容器根带有项目标记与缓存目录，以及未纳入仓库的普通目录，均不应被清理或污染子仓库
+    (meta_root / "requirements.txt").write_text("pytest\n", encoding="utf-8")
+    (meta_root / ".pytest_cache").mkdir()
+    (meta_root / ".pytest_cache" / "root-cache").write_text("x\n", encoding="utf-8")
+    (meta_root / "loose" / ".pytest_cache").mkdir(parents=True)
+    (meta_root / "loose" / ".pytest_cache" / "loose-cache").write_text("x\n", encoding="utf-8")
+
+    # 一级子仓库（自身无 requirements.txt，验证不继承 meta 根配置）与内部普通嵌套仓库
+    app_a = meta_root / "app-a"
+    (app_a / ".git").mkdir(parents=True)
+    (app_a / ".pytest_cache").mkdir()
+    (app_a / ".pytest_cache" / "a-cache").write_text("a\n", encoding="utf-8")
+    (app_a / "nested" / ".git").mkdir(parents=True)
+    (app_a / "nested" / ".pytest_cache").mkdir()
+    (app_a / "nested" / ".pytest_cache" / "nested-cache").write_text("n\n", encoding="utf-8")
+
+    # 深层子仓库与嵌套 meta 容器
+    web = meta_root / "frontend" / "web"
+    (web / ".git").mkdir(parents=True)
+    (web / ".pytest_cache").mkdir()
+    (web / ".pytest_cache" / "web-cache").write_text("w\n", encoding="utf-8")
+
+    sub_meta = meta_root / "sub-meta"
+    (sub_meta / ".git").mkdir(parents=True)
+    (sub_meta / ".meta.yaml").write_text("projects: {}\n", encoding="utf-8")
+    service = sub_meta / "service"
+    (service / ".git").mkdir(parents=True)
+    (service / ".pytest_cache").mkdir()
+    (service / ".pytest_cache" / "svc-cache").write_text("s\n", encoding="utf-8")
+
+    repositories = {
+        meta_root: Repository(meta_root, tracked=[], is_meta_workspace=True),
+        app_a: Repository(app_a, tracked=[], is_meta_workspace=False),
+        web: Repository(web, tracked=[], is_meta_workspace=False),
+        sub_meta: Repository(sub_meta, tracked=[], is_meta_workspace=True),
+        service: Repository(service, tracked=[], is_meta_workspace=False),
+    }
+    expected_caches = {
+        app_a / ".pytest_cache",
+        web / ".pytest_cache",
+        service / ".pytest_cache",
+    }
+    ignored = {path: ".gitignore:1: .pytest_cache/" for path in expected_caches}
+
+    scan_root = meta_root if scan_from_meta_root else tmp_path
+    state = CleanupState(parse_args(["scan", "--root", str(scan_root)]), None)
+    scanner = ProjectScanner(state, FileInspector(state))
+    with (
+        mock.patch("plum_tools._cleanup.scanner.repository_at", side_effect=lambda path, **_: repositories.get(path)),
+        mock.patch.object(Repository, "ignored", return_value=ignored),
+    ):
+        scanner.scan_projects(scan_root)
+
+    assert not state.errors
+    assert {item.path for item in state.candidates} == expected_caches
+    assert all(item.manifests == {} for item in state.candidates)
+    assert any(note.reason == "跳过嵌套仓库" and note.path == app_a / "nested" for note in state.notes)
+
+    # 复核阶段（show/run）项目上下文必须与扫描阶段一致
+    state.args.from_plan = str(tmp_path / "plan.json")
+    with (
+        mock.patch.object(Repository, "load", side_effect=repositories.__getitem__),
+        mock.patch.object(Repository, "ignored", return_value=ignored),
+        mock.patch("plum_tools._cleanup.execution.repository_at", side_effect=repositories.__getitem__),
+    ):
+        executor = CleanupExecutor(state, scanner.inspector, scanner)
+        executor.revalidate()
+
+    # 若子仓库在复核前被改造成 meta 容器仓库，必须拒绝执行旧计划
+    mutated = {**repositories, app_a: Repository(app_a, tracked=[], is_meta_workspace=True)}
+    with (
+        mock.patch.object(Repository, "load", side_effect=mutated.__getitem__),
+        mock.patch.object(Repository, "ignored", return_value=ignored),
+        mock.patch("plum_tools._cleanup.execution.repository_at", side_effect=mutated.__getitem__),
+    ):
+        with pytest.raises(ValueError, match="所属 Git 仓库已变化"):
+            CleanupExecutor(state, scanner.inspector, scanner).revalidate()

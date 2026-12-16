@@ -21,6 +21,7 @@ from plum_tools._gitrepo.reporting import (
     write_json_result,
 )
 from plum_tools.utils.cli import cancel_current
+from plum_tools.utils.git import META_WORKSPACE_FILE
 from plum_tools.utils.sorting import SortField
 
 # 限制并发外部进程数，避免大型目录扫描耗尽系统资源。
@@ -81,11 +82,12 @@ def iter_repositories(
     """遍历 paths，按目录名或路径排除 exclude，逐个返回仓库路径。
 
     遍历错误追加至 errors，通过 progress 更新发现数量。
-    发现仓库后不再深入其工作区：子模块由 git status 单独检查，不再扫描工作区内嵌套的独立克隆。
+    发现普通仓库后不再深入其工作区；包含 .meta.yaml 的 meta 容器仓库会继续下钻发现子仓库。
     """
     for root, dirs, files in walk_directories(paths, errors, exclude):
         if ".git" in dirs or ".git" in files:
-            dirs.clear()
+            if META_WORKSPACE_FILE not in files:
+                dirs.clear()
         elif "HEAD" in files and "config" in files and "objects" in dirs:
             dirs.clear()
         else:

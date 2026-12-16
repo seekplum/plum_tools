@@ -30,6 +30,7 @@ from plum_tools._cleanup.constants import (
 from plum_tools._cleanup.filesystem import directory_fd, display, is_within, query_text, signature
 from plum_tools._cleanup.models import Candidate, CandidateResult, Note, ProjectScope
 from plum_tools._cleanup.projects import Project, Repository, repository_at
+from plum_tools.utils.git import META_WORKSPACE_FILE, is_meta_workspace
 
 if TYPE_CHECKING:
     from .filesystem import FileInspector
@@ -58,7 +59,18 @@ class ProjectScanner:
         while current != item.root:
             directories.append(current)
             current = current.parent
-        for directory in (item.root, *reversed(directories)):
+        chain: tuple[Path, ...] = (item.root, *reversed(directories))
+        if (
+            item.repository
+            and is_within(item.repository, item.root)
+            and any(
+                is_meta_workspace(directory)
+                for directory in chain
+                if directory != item.repository and not is_within(directory, item.repository)
+            )
+        ):
+            chain = chain[chain.index(item.repository) :]
+        for directory in chain:
             key = (item.root, directory)
             if key not in projects:
                 self.state.progress.visit(directory)
@@ -191,7 +203,11 @@ class ProjectScanner:
             initial_repo = repository_at(root, load_index=False)
             if initial_repo:
                 self.state.repositories[initial_repo.root] = initial_repo
-            initial_project = Project.detect(initial_repo.root, Project()) if initial_repo else Project()
+            initial_project = (
+                Project.detect(initial_repo.root, Project())
+                if initial_repo and not initial_repo.is_meta_workspace
+                else Project()
+            )
             root_device = root.stat().st_dev
         except (OSError, ValueError, subprocess.SubprocessError) as exc:
             if initial_repo:
@@ -224,15 +240,26 @@ class ProjectScanner:
                 with os.scandir(current) as stream:
                     entries = sorted(stream, key=lambda entry: entry.name, reverse=True)
                 if any(entry.name == ".git" for entry in entries) and (not repository or current != repository.root):
-                    if repository:
+                    if repository and not repository.is_meta_workspace:
                         self.state.add_note("跳过嵌套仓库", path=current)
                         continue
+                    is_meta = any(
+                        entry.name == META_WORKSPACE_FILE and entry.is_file(follow_symlinks=False) for entry in entries
+                    )
+                    if repository and repository.is_meta_workspace:
+                        # 穿透 meta 容器进入独立子仓库时重置项目上下文，避免外层配置污染子仓库。
+                        project = Project()
                     # 此处只记录边界，有候选的仓库才调用 Git 验证，失败时整仓保留。
-                    repository = Repository(current)
+                    repository = Repository(current, is_meta_workspace=is_meta)
                 if repository and repository.root in self.state.skipped_repositories:
                     continue
-                project = Project.detect(current, project, entries)
-                children = self._scan_project_entries(entries, scope, repository, project, pending)
+                if repository and repository.is_meta_workspace:
+                    # meta 容器常使用白名单 .gitignore，不直接清理容器层级，只向下发现独立子仓库。
+                    project = Project()
+                    children = self._scan_meta_container_entries(entries, scope, repository)
+                else:
+                    project = Project.detect(current, project, entries)
+                    children = self._scan_project_entries(entries, scope, repository, project, pending)
             except (OSError, ValueError, subprocess.SubprocessError) as exc:
                 # 目录失败时撤销本层发现；仓库失败时连同此前的候选一起保留。
                 del pending[start:]
@@ -468,6 +495,31 @@ class ProjectScanner:
             self.state.add_note("保留 Git 已跟踪文件或包含跟踪文件的目录", path=path)
             return False
         return True
+
+    def _scan_meta_container_entries(
+        self,
+        entries: list[os.DirEntry],
+        scope: ProjectScope,
+        repository: Repository,
+    ) -> list[tuple[Path, Repository | None, Project]]:
+        """仅穿透 meta 容器中的子目录，不直接收集容器层级的清理候选。"""
+        children: list[tuple[Path, Repository | None, Project]] = []
+        for entry in entries:
+            self.state.progress.visit(entry.path)
+            if entry.is_symlink() or not entry.is_dir(follow_symlinks=False) or entry.name in DEPENDENCIES:
+                continue
+            path = Path(entry.path)
+            if self.inspector.excluded(path, scope.root) or self.inspector.protected_name(path):
+                continue
+            if any(is_within(path, cache) for cache in scope.cache_roots):
+                self.state.add_note("项目扫描跳过全局缓存与日志目录", path=path)
+                continue
+            info = entry.stat(follow_symlinks=False)
+            if info.st_dev != scope.device or path.is_mount():
+                self.state.add_note("跳过挂载点", path=path)
+                continue
+            children.append((path, repository, Project()))
+        return children
 
     def _scan_project_entries(
         self,

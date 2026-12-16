@@ -22,6 +22,7 @@ from plum_tools._cleanup.constants import (
 )
 from plum_tools._cleanup.filesystem import display, query, query_text, signature
 from plum_tools.utils.compat import tomllib
+from plum_tools.utils.git import is_meta_workspace
 
 
 @dataclass
@@ -30,12 +31,13 @@ class Repository:
 
     root: Path
     tracked: list[str] | None = None
+    is_meta_workspace: bool = False
 
     @classmethod
     def load(cls, root: Path) -> Repository:
         """读取仓库根目录与索引；Git 失败时拒绝推断。"""
         top = Path(query_text(["git", "-C", str(root), "rev-parse", "--show-toplevel"]))
-        repository = cls(top)
+        repository = cls(top, is_meta_workspace=is_meta_workspace(top))
         repository.load_index()
         return repository
 
@@ -129,7 +131,8 @@ def repository_at(path: Path, *, load_index: bool = True) -> Repository | None:
     if probe.returncode == 0:
         if inside != b"true" or not top.strip():
             raise ValueError(f"目录不属于可清理的 Git 工作树: {display(path)}")
-        repository = Repository(Path(os.fsdecode(top).strip()))
+        top_path = Path(os.fsdecode(top).strip())
+        repository = Repository(top_path, is_meta_workspace=is_meta_workspace(top_path))
         if load_index:
             repository.load_index()
         return repository

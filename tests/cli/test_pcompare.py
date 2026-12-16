@@ -1,5 +1,6 @@
 """验证 pcompare 的相关行为。"""
 
+import json
 from pathlib import Path
 
 import pytest
@@ -64,3 +65,34 @@ def test_main_version_includes_release_date(
 
     assert error.value.code == 0
     assert "pcompare 版本: 1.2.3（2030-01-02）" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("flag", ["--include-name", "--include"])
+def test_main_include_name_cancels_selected_default_excludes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], flag: str
+) -> None:
+    left, right = tmp_path / "left", tmp_path / "right"
+    for root, ruff_data, pytest_data in ((left, b"a", b"x"), (right, b"b", b"y")):
+        (root / ".ruff_cache").mkdir(parents=True)
+        (root / ".ruff_cache" / "cache").write_bytes(ruff_data)
+        (root / ".pytest_cache").mkdir(parents=True)
+        (root / ".pytest_cache" / "cache").write_bytes(pytest_data)
+        (root / ".mypy_cache").mkdir(parents=True)
+        (root / ".mypy_cache" / "cache").write_bytes(ruff_data)
+
+    monkeypatch.setattr(
+        "sys.argv",
+        ["pcompare", str(left), str(right), flag, ".ruff_cache", ".mypy_cache", "--json"],
+    )
+
+    with pytest.raises(SystemExit) as error:
+        main()
+
+    assert error.value.code == 1
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["options"]["include_names"] == [".ruff_cache", ".mypy_cache"]
+    paths = {entry["path"] for entry in payload["entries"]}
+    assert ".ruff_cache/cache" in paths
+    assert ".mypy_cache/cache" in paths
+    assert ".pytest_cache" not in paths
+    assert ".pytest_cache/cache" not in paths
