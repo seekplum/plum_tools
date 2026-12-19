@@ -1121,15 +1121,15 @@ def test_project_match_build_dir(tmp_path: Path) -> None:
 def test_project_file_category_pyc() -> None:
     state = _make_scanner_state(categories={Category.PROJECT_CACHE})
     scanner = ProjectScanner(state, mock.MagicMock())
-    assert scanner._project_file_category("x.pyc", Project()) == Category.PROJECT_CACHE
-    assert scanner._project_file_category("x.txt", Project()) is None
+    assert scanner._project_file_category("x.pyc", Project(), False) == Category.PROJECT_CACHE
+    assert scanner._project_file_category("x.txt", Project(), False) is None
 
 
 def test_project_file_category_egg_info_requires_python() -> None:
     state = _make_scanner_state(categories={Category.BUILD})
     scanner = ProjectScanner(state, mock.MagicMock())
-    assert scanner._project_file_category("pkg.egg-info", Project()) is None
-    assert scanner._project_file_category("pkg.egg-info", Project(kinds={ProjectKind.PYTHON})) == Category.BUILD
+    assert scanner._project_file_category("pkg.egg-info", Project(), False) is None
+    assert scanner._project_file_category("pkg.egg-info", Project(kinds={ProjectKind.PYTHON}), False) == Category.BUILD
 
 
 def test_cache_entry_allowed_symlink(tmp_path: Path) -> None:

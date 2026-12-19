@@ -34,6 +34,7 @@ class Category(DocStrEnum):
     PROJECT_CACHE = "project-cache", "项目缓存"
     BUILD = "build", "构建产物"
     DEPS = "deps", "依赖环境"
+    OS_METADATA = "os-metadata", "系统元数据"
     TOOLS = "tools", "工具缓存"
     DOCKER = "docker", "Docker 缓存"
 
@@ -126,8 +127,8 @@ PLAN_OPTIONS = (
 )
 # 按展示顺序列出实际类别，all 仅用于参数展开。
 CATEGORIES = tuple(category for category in Category if category != Category.ALL)
-# 项目类别共用目录遍历，只扫描一次。
-PROJECT_CATEGORIES = {Category.PROJECT_CACHE, Category.BUILD, Category.DEPS}
+# 项目类别共用目录遍历，只扫描一次；os-metadata 同属项目范围但按名称识别元数据文件。
+PROJECT_CATEGORIES = {Category.PROJECT_CACHE, Category.BUILD, Category.DEPS, Category.OS_METADATA}
 # 动态范围只能由原生工具当次查询和清理，不写入文件计划。
 PRUNE_CATEGORIES = {Category.TOOLS, Category.SYSTEM_CACHE, Category.DOCKER}
 # Homebrew 下载缓存仍逐文件进入计划，其余工具使用原生命令。
@@ -151,6 +152,8 @@ PROJECT_CACHES = {
 }
 # Go 覆盖率文件还必须校验格式头，不能仅凭通用文件名清理。
 GO_COVERAGE_FILES = {"coverage.out", "coverage.txt", "cover.out", "coverprofile.out"}
+# 系统生成的元数据文件无需项目标记即可识别，Git 中仅要求未跟踪。
+OS_METADATA_FILES = {".DS_Store"}
 # 仅对 ELF、PE、Mach-O 和 WebAssembly 文件进一步查询 Go 构建信息。
 GO_BINARY_HEADERS = (
     b"\x7fELF",

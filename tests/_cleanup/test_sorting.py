@@ -126,10 +126,11 @@ def test_saved_plan_refuses_files_added_to_git_after_scan(tmp_path: Path, name: 
 @pytest.mark.parametrize("repository", [False, True])
 @pytest.mark.parametrize("project", [False, True])
 @pytest.mark.parametrize("directory", [False, True])
-def test_ds_store_example_does_not_add_a_cleanup_rule(
-    tmp_path: Path, repository: bool, project: bool, directory: bool
+@pytest.mark.parametrize("tracked", [False, True])
+def test_ds_store_file_is_candidate_only_when_untracked_in_scope(
+    tmp_path: Path, repository: bool, project: bool, directory: bool, tracked: bool
 ) -> None:
-    """举例的名称不扩展默认规则，有无项目或 Git 均保持既有识别范围。"""
+    """未跟踪的 .DS_Store 文件在仓库或项目范围内成为候选，目录与已跟踪文件保留。"""
     root = tmp_path.resolve()
     path = root / ".DS_Store"
     if directory:
@@ -138,14 +139,55 @@ def test_ds_store_example_does_not_add_a_cleanup_rule(
     else:
         path.write_bytes(b"metadata")
     if project:
-        (root / "main.py").write_text("", encoding="utf-8")
+        (root / "pyproject.toml").write_text('[project]\nname = "example"\nversion = "1.0"\n', encoding="utf-8")
     if repository:
         _git(root, "init", "--quiet")
-        (root / ".gitignore").write_text(".DS_Store\n", encoding="utf-8")
+        if tracked and not directory:
+            _git(root, "add", "--", ".DS_Store")
     state = _state(root)
     ProjectScanner(state, FileInspector(state)).scan()
-    assert state.candidates == []
-    assert path.exists()
+    eligible = not directory and (repository or project) and not (tracked and repository and not directory)
+    assert [item.path for item in state.candidates] == ([path] if eligible else [])
+    if eligible:
+        assert state.candidates[0].category == Category.OS_METADATA
+    if tracked and repository and not directory:
+        assert any("Git 已跟踪" in note.reason for note in state.notes)
+
+
+@pytest.mark.parametrize("category", ["os-metadata", "project-cache"])
+def test_ds_store_only_matches_os_metadata_category(tmp_path: Path, category: str) -> None:
+    """.DS_Store 只属于 os-metadata 类别，不再计入 project-cache。"""
+    root = tmp_path.resolve()
+    _git(root, "init", "--quiet")
+    (root / "pyproject.toml").write_text('[project]\nname = "example"\nversion = "1.0"\n', encoding="utf-8")
+    ds_store = root / ".DS_Store"
+    ds_store.write_bytes(b"metadata")
+    (root / ".gitignore").write_text("__pycache__/\n", encoding="utf-8")
+    cache = root / "__pycache__"
+    cache.mkdir()
+    (cache / "mod.cpython-314.pyc").write_bytes(b"cache")
+    state = _state(root, "--category", category)
+    ProjectScanner(state, FileInspector(state)).scan()
+    paths = {item.path for item in state.candidates}
+    if category == "os-metadata":
+        assert paths == {ds_store}
+    else:
+        assert ds_store not in paths
+        assert cache in paths
+
+
+def test_ds_store_candidate_passes_revalidation_without_ignore_rule(tmp_path: Path) -> None:
+    """未跟踪且未写入 gitignore 的 .DS_Store 豁免复核中的忽略规则检查。"""
+    root = tmp_path.resolve()
+    _git(root, "init", "--quiet")
+    (root / "pyproject.toml").write_text('[project]\nname = "example"\nversion = "1.0"\n', encoding="utf-8")
+    path = root / ".DS_Store"
+    path.write_bytes(b"metadata")
+    state = _state(root)
+    scanner = ProjectScanner(state, FileInspector(state))
+    scanner.scan()
+    assert [item.path for item in state.candidates] == [path]
+    CleanupExecutor(state, scanner.inspector, scanner).revalidate()
 
 
 @pytest.mark.parametrize("option", ["exclude", "older-than"])

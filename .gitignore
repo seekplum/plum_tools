@@ -404,3 +404,7 @@ $RECYCLE.BIN/
 *.lnk
 
 # End of https://www.toptal.com/developers/gitignore/api/python,visualstudiocode,node,macos,windows,linux
+
+.pclean-plan.json
+.pide-recent-plan.json
+.pmerge-plan.json

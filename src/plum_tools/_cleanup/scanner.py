@@ -20,6 +20,7 @@ from plum_tools._cleanup.constants import (
     GO_BINARY_HEADERS,
     GO_COVERAGE_FILES,
     MANAGED_CACHE_NAMES,
+    OS_METADATA_FILES,
     PROJECT_CACHES,
     PROJECT_CATEGORIES,
     Category,
@@ -78,7 +79,7 @@ class ProjectScanner:
             project = projects[key]
         return project
 
-    def _project_file_category(self, name: str, project: Project) -> Category | None:
+    def _project_file_category(self, name: str, project: Project, is_dir: bool) -> Category | None:
         """仅按名称和项目类型筛选文件，供发现阶段在读取元数据前排除源码。"""
         if ProjectKind.GO in project.kinds:
             if Category.PROJECT_CACHE in self.state.args.categories and (
@@ -87,7 +88,9 @@ class ProjectScanner:
                 return Category.PROJECT_CACHE
             if Category.BUILD in self.state.args.categories and name.endswith((".test", ".test.exe")):
                 return Category.BUILD
-        if Category.PROJECT_CACHE in self.state.args.categories and (
+        if Category.OS_METADATA in self.state.args.categories and not is_dir and name in OS_METADATA_FILES:
+            return Category.OS_METADATA
+        if Category.PROJECT_CACHE in self.state.args.categories and (  # pylint: disable=too-many-boolean-expressions
             name in PROJECT_CACHES
             or name.endswith((".pyc", ".pyo", ".tsbuildinfo"))
             or name == ".coverage"
@@ -110,7 +113,9 @@ class ProjectScanner:
             is_dir = path.is_dir()
         if name in DEPENDENCIES:
             return self._dependency_match(path, project, is_dir)
-        category = self._project_file_category(name, project)
+        category = self._project_file_category(name, project, is_dir)
+        if category == Category.OS_METADATA:
+            return Category.OS_METADATA, "系统或应用再次运行时自动重建"
         if ProjectKind.GO in project.kinds and (
             name in GO_COVERAGE_FILES or name.endswith((".coverprofile", ".test", ".test.exe"))
         ):
@@ -305,6 +310,8 @@ class ProjectScanner:
         if self.state.repositories[item.repository].contains_tracked(item.path):
             self.state.add_note("保留 Git 已跟踪文件或包含跟踪文件的目录", path=item.path)
             return False
+        if item.path.name in OS_METADATA_FILES and not item.path.is_dir():
+            return True
         if item.path not in ignored:
             return False
         item.reason = ignored[item.path]
@@ -546,7 +553,7 @@ class ProjectScanner:
                         path,
                         scope.root,
                         category,
-                        "项目标记与生成物规则",
+                        "系统元数据文件规则" if category == Category.OS_METADATA else "项目标记与生成物规则",
                         rebuild,
                         repository.root if repository else None,
                         project.manifests,
@@ -566,7 +573,7 @@ class ProjectScanner:
         if (
             not is_dir
             and entry.name not in DEPENDENCIES
-            and self._project_file_category(entry.name, project) is None
+            and self._project_file_category(entry.name, project, False) is None
             and not (ProjectKind.GO in project.kinds and Category.BUILD in self.state.args.categories)
         ):
             return None

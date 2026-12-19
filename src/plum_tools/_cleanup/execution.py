@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from plum_tools._cleanup.constants import (
+    OS_METADATA_FILES,
     PROJECT_CATEGORIES,
     QUERY_ENV,
     Category,
@@ -120,7 +121,12 @@ class CleanupExecutor:
             return
         if repositories[item.repository].contains_tracked(item.path):
             raise ValueError(f"Git 跟踪或忽略状态已变化，已出现跟踪文件，拒绝清理: {display(item.path)}")
-        if item.category in {Category.PROJECT_CACHE, Category.BUILD, Category.DEPS} and item.path not in ignored:
+        metadata_exempt = item.path.name in OS_METADATA_FILES and not item.path.is_dir()
+        if (
+            item.category in {Category.PROJECT_CACHE, Category.BUILD, Category.DEPS}
+            and item.path not in ignored
+            and not metadata_exempt
+        ):
             raise ValueError(f"Git 跟踪或忽略状态已变化: {display(item.path)}")
 
     def revalidate_task(self, task: ToolTask) -> None:

@@ -49,7 +49,11 @@ HELP_EPILOG = """示例:
   必须显式指定子命令；scan 预览并保存或刷新 .pclean-plan.json。
   show 复核并预览已有计划；run 复核并执行，两者默认加载当前目录的计划。
   没有计划时需先 scan；show 和 run 不会重新扫描或添加候选。
-  all 包含目录内的 project-cache、build、deps。
+  all 包含目录内的 project-cache、build、deps、os-metadata。
+  scan 文件类别（--category）: all（默认项目范围）、user-cache 用户缓存与日志、
+  project-cache 项目缓存、build 构建产物、deps 依赖环境、os-metadata 系统元数据（.DS_Store 等）、
+  tools 工具缓存（scan 仅枚举 Homebrew 下载缓存）；docker、system-cache 请用 prune。
+  例如仅清理 .DS_Store: pclean scan --category os-metadata && pclean run
   scan 的全局缓存通过 --category user-cache、tools 显式选择；tools 仅枚举 Homebrew 下载缓存。
   显式 --root 仅支持项目类别，不扫描全局缓存。
   run 才执行清理，文件和目录通过 trash-cli 移入回收站，清空后才释放空间。
@@ -209,7 +213,7 @@ def _add_scan_arguments(scan: argparse.ArgumentParser) -> None:
         "--category",
         nargs="+",
         metavar="类别",
-        help="多个类别用空格分隔，默认 all（项目缓存、构建产物、依赖）；"
+        help="多个类别用空格分隔，默认 all（项目缓存、构建产物、依赖、系统元数据）；"
         "另支持 user-cache、tools（仅 Homebrew）；原生工具用 prune",
     )
     scan.add_argument(
