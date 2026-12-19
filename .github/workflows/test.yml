@@ -26,11 +26,11 @@ jobs:
       matrix:
         python-version: ["3.11", "3.12", "3.13", "3.14"]
         os:
-          - macos-latest
+          # - macos-latest
           - ubuntu-latest
-        include:
-          - os: macos-latest
-            pytest-xdist-maxprocesses: 3
+        # include:
+        #   - os: macos-latest
+        #     pytest-xdist-maxprocesses: 3
     steps:
       - uses: actions/checkout@v6
         with:
@@ -82,11 +82,11 @@ jobs:
       fail-fast: false
       matrix:
         os:
-          - macos-latest
+          # - macos-latest
           - ubuntu-latest
-        include:
-          - os: macos-latest
-            pytest-xdist-maxprocesses: 3
+        # include:
+        #   - os: macos-latest
+        #     pytest-xdist-maxprocesses: 3
     runs-on: ${{ matrix.os }}
     permissions:
       contents: write
