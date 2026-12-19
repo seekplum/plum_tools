@@ -1,8 +1,9 @@
 """Git 读取后端接缝：把「如何读取单个仓库」抽象为可替换实现。
 
-默认实现委托历史 subprocess 逻辑（行为不变）；pygit2 实现进程内读取 libgit2，
-消除 861 仓库 × 4 次 git 子进程的 fork/exec 开销。两套实现产出的 Repository
-字段语义一致，可用差异测试互相校验。
+subprocess 实现委托历史 git 子进程逻辑（行为不变）；pygit2 实现进程内读取
+libgit2，消除 861 仓库 × 4 次 git 子进程的 fork/exec 开销。两套实现产出的
+Repository 字段语义一致，可用差异测试互相校验。CLI 默认优先 pygit2，
+未安装时自动降级 subprocess。
 """
 
 from __future__ import annotations
@@ -51,8 +52,18 @@ def pygit2_backend() -> GitBackend:
     return Pygit2Backend()
 
 
-def resolve_backend(name: str) -> GitBackend:
-    """按名解析后端；pygit2 未安装时给出可执行的安装提示而非异常堆栈。"""
+def auto_backend() -> GitBackend:
+    """优先 pygit2 进程内后端，未安装 pygit2 时降级为 subprocess。"""
+    try:
+        return pygit2_backend()
+    except ImportError:
+        return default_backend()
+
+
+def resolve_backend(name: str | None) -> GitBackend:
+    """按名解析后端；name 为 None 时自动选择，pygit2 未安装时给出可执行的安装提示。"""
+    if name is None:
+        return auto_backend()
     if name == "subprocess":
         return default_backend()
     if name == "pygit2":
@@ -61,6 +72,6 @@ def resolve_backend(name: str) -> GitBackend:
         except ImportError as exc:
             raise GitScanError(
                 "未安装 pygit2 依赖：可执行 `pip install 'plum_tools[pygit2]'`（或 `pip install pygit2`），"
-                "或去掉 --backend pygit2 使用默认 subprocess 后端"
+                "或使用 --backend subprocess"
             ) from exc
     raise ValueError(f"未知后端：{name}")

@@ -28,7 +28,8 @@ def main() -> None:
         display_options["ignored_statuses"] = tuple(dict.fromkeys(args.ignore_status))
     try:
         excludes = tuple(dict.fromkeys((*args.exclude, *read_values_from_files(args.exclude_file))))
-        backend = resolve_backend(args.backend)
+        # pygit2 后端不支持 --fetch；默认自动模式下改用 subprocess，显式指定时保持用户选择。
+        backend = resolve_backend(args.backend or ("subprocess" if args.fetch else None))
     except (GitScanError, ValueError) as exc:
         Console(stderr=True).print(Text(f"读取失败：{exc}", style="red"))
         raise SystemExit(1) from exc

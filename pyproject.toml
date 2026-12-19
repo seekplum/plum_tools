@@ -25,7 +25,7 @@ classifiers = [
   "Programming Language :: Python :: 3.13",
   "Programming Language :: Python :: 3.14"
 ]
-# 可选加速后端：gitrepo --backend pygit2 需要安装；默认 subprocess 行为不变。
+# 可选加速后端：gitrepo 默认优先 pygit2，未安装时降级 subprocess；安装后可显式 --backend pygit2。
 [project.optional-dependencies]
 pygit2 = [
   "pygit2>=1.19",

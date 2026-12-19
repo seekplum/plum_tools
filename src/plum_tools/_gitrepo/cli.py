@@ -120,8 +120,9 @@ def add_scan_parser(parser: argparse.ArgumentParser) -> None:
     scan.add_argument(
         "--backend",
         choices=("subprocess", "pygit2"),
-        default="subprocess",
-        help="读取后端：subprocess 每次调用 git（默认，行为不变）；pygit2 进程内读 libgit2，更快但不支持 --fetch，需安装 pygit2",
+        default=None,
+        help="读取后端：默认优先 pygit2 进程内读 libgit2（更快），未安装时自动降级 subprocess；"
+        "pygit2 不支持 --fetch，默认模式下使用 --fetch 会改用 subprocess",
     )
     hosts = scan.add_mutually_exclusive_group()
     hosts.add_argument(
