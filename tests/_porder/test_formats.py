@@ -17,6 +17,8 @@ from plum_tools._porder.formats import detect_format, detect_json_indent, proces
     [
         ("settings.json", ConfigFormat.JSON),
         ("dot_claude/private_settings.json.tmpl", ConfigFormat.JSON),
+        ("history.jsonl", ConfigFormat.JSONL),
+        ("dot_gemini/antigravity-cli/private_history.jsonl.tmpl", ConfigFormat.JSONL),
         ("config.toml.bak", ConfigFormat.TOML),
         ("pyproject.toml.example.tmpl", ConfigFormat.TOML),
         ("docker-compose.yml", ConfigFormat.YAML),
@@ -61,6 +63,47 @@ def test_process_json_recursive_and_preserve_indent() -> None:
     assert list(parsed["b"].keys()) == ["y", "x", "z"]
     assert list(parsed["a"][0].keys()) == ["k2", "k1", "k3"]
     assert '\n    "b": {' in result
+    assert result.endswith("\n")
+
+
+def test_process_jsonl_reorders_each_line_by_merged_template() -> None:
+    template = (
+        '{"ts": 1, "role": "user", "content": {"text": "a", "meta": {"m1": 1, "m2": 2}}}\n'
+        '{"ts": 2, "role": "assistant", "extra": true}\n'
+    )
+    target = (
+        '{"content": {"meta": {"m2": 20, "m1": 10}, "text": "b"}, "role": "user", "ts": 3}\n'
+        '{"extra": false, "role": "assistant", "ts": 4}\n'
+    )
+
+    result = process_content(target, template, ConfigFormat.JSONL)
+    lines = result.splitlines()
+    first = json.loads(lines[0])
+    assert list(first.keys()) == ["ts", "role", "content"]
+    assert list(first["content"].keys()) == ["text", "meta"]
+    assert list(first["content"]["meta"].keys()) == ["m1", "m2"]
+    second = json.loads(lines[1])
+    assert list(second.keys())[:2] == ["ts", "role"]
+    assert second["extra"] is False
+
+
+def test_process_jsonl_preserves_non_object_and_invalid_lines() -> None:
+    template = '{"b": 1, "a": 2}\n'
+    target = '[1, 2, 3]\nnot json\n\n{"a": 1, "b": 2, "c": 3}\n'
+
+    result = process_content(target, template, ConfigFormat.JSONL)
+    assert result.splitlines()[0] == "[1, 2, 3]"
+    assert result.splitlines()[1] == "not json"
+    assert result.splitlines()[2] == ""
+    assert json.loads(result.splitlines()[3]) == {"b": 2, "a": 1, "c": 3}
+
+
+def test_process_jsonl_preserves_compact_and_trailing_newline() -> None:
+    template = '{"b":1,"a":2}\n'
+    target = '{"a":1,"b":2}\n{"b":3,"a":4}\n'
+
+    result = process_content(target, template, ConfigFormat.JSONL)
+    assert result == '{"b":2,"a":1}\n{"b":3,"a":4}\n'
     assert result.endswith("\n")
 
 

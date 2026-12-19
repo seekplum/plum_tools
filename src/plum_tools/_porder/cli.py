@@ -32,6 +32,7 @@ HELP_EPILOG = """示例:
 
 支持的配置格式（自动剥离 .tmpl / .bak / .example / .j2 等后缀）:
   json  (.json, .jsonc；含注释或尾随逗号的 JSONC 走无损重排，保留注释与原始缩进)
+  jsonl (.jsonl，每行一个 JSON 值，按基准文件各行合并的键序重排对象)
   toml  (.toml，基于 tomlkit 无损保留注释与表结构)
   yaml  (.yaml, .yml)
   ini   (.ini, .cfg, .conf, .cnf, .gitconfig，行级无损保留注释)

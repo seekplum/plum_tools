@@ -19,6 +19,7 @@ class ConfigFormat(StrEnum):
     """受支持的配置文件格式。"""
 
     JSON = "json"
+    JSONL = "jsonl"
     TOML = "toml"
     YAML = "yaml"
     INI = "ini"
@@ -54,6 +55,7 @@ STRIPPABLE_SUFFIXES: tuple[str, ...] = (
 EXTENSION_FORMAT_MAP: dict[str, ConfigFormat] = {
     ".json": ConfigFormat.JSON,
     ".jsonc": ConfigFormat.JSON,
+    ".jsonl": ConfigFormat.JSONL,
     ".toml": ConfigFormat.TOML,
     ".yaml": ConfigFormat.YAML,
     ".yml": ConfigFormat.YAML,

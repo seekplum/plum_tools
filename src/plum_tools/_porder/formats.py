@@ -460,6 +460,63 @@ def _reorder_json(target_text: str, template_text: str, indent: int | None = Non
     return rendered + trailing_newline
 
 
+def _parse_jsonl_values(text: str) -> list[Any]:
+    """逐行解析 JSONL，跳过空行；解析失败的行不参与模板合并。"""
+    values: list[Any] = []
+    for line in text.split("\n"):
+        stripped = line.strip()
+        if not stripped:
+            continue
+        try:
+            values.append(json.loads(stripped))
+        except ValueError:
+            continue
+    return values
+
+
+def _merge_jsonl_template(values: list[Any]) -> Any:
+    """递归合并多行 JSON 值的键序/结构，作为 JSONL 行级重排的模板。"""
+    if not values:
+        return None
+    if all(isinstance(value, dict) for value in values):
+        collected: dict[Any, list[Any]] = {}
+        order: list[Any] = []
+        for value in values:
+            for key, item in value.items():
+                if key not in collected:
+                    collected[key] = []
+                    order.append(key)
+                collected[key].append(item)
+        return {key: _merge_jsonl_template(collected[key]) for key in order}
+    if all(isinstance(value, list) for value in values):
+        max_len = max(len(value) for value in values)
+        return [_merge_jsonl_template([value[idx] for value in values if idx < len(value)]) for idx in range(max_len)]
+    return values[0]
+
+
+def _reorder_jsonl_line(line: str, template: Any) -> str:
+    """重排单行 JSON 对象；非对象或解析失败时原样返回。"""
+    stripped = line.strip()
+    if not stripped:
+        return line
+    try:
+        value = json.loads(stripped)
+    except ValueError:
+        return line
+    if not isinstance(value, dict):
+        return line
+    reordered = reorder_by_template(value, template)
+    separators = (",", ":") if '": ' not in stripped else None
+    rendered = json.dumps(reordered, ensure_ascii=False, separators=separators)
+    ending = "\r" if line.endswith("\r") else ""
+    return rendered + ending
+
+
+def _reorder_jsonl(target_text: str, template_text: str) -> str:
+    template = _merge_jsonl_template(_parse_jsonl_values(template_text))
+    return "\n".join(_reorder_jsonl_line(line, template) for line in target_text.split("\n"))
+
+
 def _reorder_toml(target_text: str, template_text: str) -> str:
     tmpl_data = tomlkit.parse(template_text)
     targ_data = tomlkit.parse(target_text)
@@ -507,6 +564,8 @@ def process_content(
     """根据配置格式执行解析、按基准 key 顺序重排与序列化。"""
     if config_format == ConfigFormat.JSON:
         return _reorder_json(target_text, template_text, indent=json_indent)
+    if config_format == ConfigFormat.JSONL:
+        return _reorder_jsonl(target_text, template_text)
     if config_format == ConfigFormat.TOML:
         return _reorder_toml(target_text, template_text)
     if config_format == ConfigFormat.YAML:
