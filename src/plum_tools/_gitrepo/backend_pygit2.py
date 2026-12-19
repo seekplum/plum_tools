@@ -15,7 +15,7 @@ import re
 import threading
 
 import pygit2
-from pygit2.enums import FileStatus, ObjectType, ReferenceType, SortMode
+from pygit2.enums import FileStatus, ObjectType, ReferenceType, SortMode, SubmoduleIgnore, SubmoduleStatus
 
 from plum_tools._gitrepo.constants import Status
 from plum_tools._gitrepo.models import GitScanError, Repository
@@ -23,6 +23,22 @@ from plum_tools.utils.git import normalize_remote_url
 
 # 子模块 gitlink 的索引模式位。
 _GITLINK = 0o160000
+
+# SubmoduleStatus 中描述子模块自身在父仓库索引/HEAD 间差异的位；
+# 其中 INDEX_MODIFIED 对应 porcelain v2 中 gitlink 的暂存指针变化。
+_SUBMODULE_INDEX_CHANGES = SubmoduleStatus.INDEX_ADDED | SubmoduleStatus.INDEX_DELETED | SubmoduleStatus.INDEX_MODIFIED
+# SubmoduleStatus 中描述子模块工作区内容差异的位；WD_MODIFIED 单独表示检出提交指针变化，
+# 其余位分别对应未初始化、增删、索引暂存、工作区修改与未跟踪内容。
+_SUBMODULE_WD_CHANGES = (
+    SubmoduleStatus.WD_UNINITIALIZED
+    | SubmoduleStatus.WD_ADDED
+    | SubmoduleStatus.WD_DELETED
+    | SubmoduleStatus.WD_MODIFIED
+    | SubmoduleStatus.WD_INDEX_MODIFIED
+    | SubmoduleStatus.WD_WD_MODIFIED
+    | SubmoduleStatus.WD_UNTRACKED
+)
+_SUBMODULE_CONTENT_CHANGES = _SUBMODULE_WD_CHANGES & ~SubmoduleStatus.WD_MODIFIED
 
 
 class Pygit2Backend:
@@ -280,6 +296,12 @@ class Pygit2Backend:
         status_map = lib.status(untracked_files="all", ignored=False)
         for path, flags in sorted(status_map.items()):
             is_submodule = self._is_gitlink(lib, path)
+            if is_submodule and "submodule-pointer" in ignored_statuses:
+                pointer = self._worktree_pointer_change(lib, path, flags)
+                if pointer == "drop":
+                    continue
+                if pointer == "unstaged":
+                    flags &= ~FileStatus.WT_MODIFIED
             submodules += is_submodule
             staged = bool(flags & (FileStatus.INDEX_NEW | FileStatus.INDEX_MODIFIED | FileStatus.INDEX_RENAMED))
             unstaged = bool(flags & (FileStatus.WT_MODIFIED | FileStatus.WT_RENAMED | FileStatus.WT_TYPECHANGE))
@@ -315,6 +337,34 @@ class Pygit2Backend:
             return entry.mode == _GITLINK
         except (KeyError, pygit2.GitError):
             return False
+
+    @staticmethod
+    def _worktree_pointer_change(lib: pygit2.Repository, path: str, flags: int) -> str | None:
+        """判断子模块的未暂存差异是否仅为检出提交指针变化。
+
+        对齐 subprocess 后端 `_without_worktree_pointer` 对 porcelain v2 `SC` 记录的处理：
+        返回 "drop" 表示整条忽略（仅未暂存指针），"unstaged" 表示保留条目但去掉未暂存
+        指针（已同时暂存指针），None 表示不做忽略处理。
+        """
+        if not flags & FileStatus.WT_MODIFIED:
+            return None
+        if flags & (
+            FileStatus.WT_NEW
+            | FileStatus.WT_DELETED
+            | FileStatus.WT_TYPECHANGE
+            | FileStatus.WT_RENAMED
+            | FileStatus.CONFLICTED
+        ):
+            return None
+        try:
+            status = lib.submodules.status(path, ignore=SubmoduleIgnore.NONE)
+        except (KeyError, pygit2.GitError, OSError):
+            return None
+        if not status & SubmoduleStatus.WD_MODIFIED:
+            return None
+        if status & _SUBMODULE_CONTENT_CHANGES:
+            return None
+        return "unstaged" if status & _SUBMODULE_INDEX_CHANGES else "drop"
 
     @staticmethod
     def _change_entry(path: str, flags: int, is_submodule: bool) -> dict[str, str]:
