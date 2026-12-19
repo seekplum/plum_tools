@@ -3,7 +3,7 @@
 import os
 
 from plum_tools.utils.cli import cli_entry
-from plum_tools.utils.constants import SSHConfig
+from plum_tools.utils.constants import PathConfig, SSHConfig
 from plum_tools.utils.parser import get_base_parser
 from plum_tools.utils.sshconf import merge_ssh_config
 
@@ -71,7 +71,7 @@ def main() -> None:
         "  pssh 192.168.1.10\n"
         "  pssh dev -u root -p 2222\n"
         "  pssh 10 -t default\n\n"
-        "配置：IP 简写读取 ~/.plum_tools.yaml 的 host_type_<类型>；\n"
+        f"配置：IP 简写读取 {PathConfig.PLUM_YML_PATH} 的 host_type_<类型>；\n"
         "SSH 参数优先使用命令行值，其次为主机别名配置，最后为 default_ssh_conf。"
     )
     parser.add_argument(dest="host", action="store", help="服务器 IP、IP 简写或 ~/.ssh/config 中的主机别名")

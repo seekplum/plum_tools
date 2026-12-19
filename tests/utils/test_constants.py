@@ -100,7 +100,7 @@ class TestPathConfig(unittest.TestCase):
         del self.p
 
     def test_plum_yml_name(self) -> None:
-        assert self.p.PLUM_YML_NAME == ".plum_tools.yaml"
+        assert self.p.PLUM_YML_NAME == "config.yaml"
 
     def test_ssh_config_name(self) -> None:
         assert self.p.SSH_CONFIG_NAME == ".ssh/config"
@@ -109,7 +109,7 @@ class TestPathConfig(unittest.TestCase):
         assert self.p.HOME == os.environ["HOME"]
 
     def test_plum_yml_path(self) -> None:
-        assert self.p.PLUM_YML_PATH == os.path.join(self.p.HOME, self.p.PLUM_YML_NAME)
+        assert self.p.PLUM_YML_PATH == os.path.join(self.p.HOME, ".config", "plum_tools", self.p.PLUM_YML_NAME)
 
     def test_ssh_config_path(self) -> None:
         assert self.p.SSH_CONFIG_PATH == os.path.join(self.p.HOME, self.p.SSH_CONFIG_NAME)

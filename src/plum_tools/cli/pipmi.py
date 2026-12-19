@@ -6,7 +6,7 @@ import sys
 from plum_tools._pipmi.config import Parser
 from plum_tools._pipmi.ssh import get_ssh
 from plum_tools.utils.cli import cli_entry
-from plum_tools.utils.constants import COMMAND_TIMEOUT, OsCommand
+from plum_tools.utils.constants import COMMAND_TIMEOUT, OsCommand, PathConfig
 from plum_tools.utils.exceptions import RunCmdError, SSHException
 from plum_tools.utils.parser import add_compact_argument, get_base_parser
 from plum_tools.utils.printer import print_error, print_text
@@ -24,7 +24,7 @@ def get_args() -> argparse.Namespace:
         "示例：\n"
         "  pipmi -l 192.168.1.10 -s 20 21 -c 'power status'\n"
         "  pipmi -l 10 -s 20 -t default -U ADMIN -c 'chassis status'\n\n"
-        "配置：IP 简写和默认 SSH 参数读取 ~/.plum_tools.yaml；\n"
+        f"配置：IP 简写和默认 SSH 参数读取 {PathConfig.PLUM_YML_PATH}；\n"
         "IPMI 地址根据主机类型的网段及 ipmi_interval 偏移计算。"
     )
     parser.add_argument(

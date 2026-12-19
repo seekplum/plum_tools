@@ -4,7 +4,7 @@ from plum_tools._prn.config import get_project_conf
 from plum_tools._prn.paths import is_directory_target
 from plum_tools._prn.sync import sync_files
 from plum_tools.utils.cli import cli_entry
-from plum_tools.utils.constants import LOCAL_HOST
+from plum_tools.utils.constants import LOCAL_HOST, PathConfig
 from plum_tools.utils.parser import get_base_parser, read_values_from_files
 from plum_tools.utils.printer import print_error
 
@@ -22,7 +22,7 @@ def main() -> None:  # pylint: disable=R0914
         '  prn -s "/Volumes/SANDISK ELE/seekplum" -p python go --dry-run\n\n'
         "目录目标：-s 支持 /、~/、./、../ 开头的路径，将项目 dest 映射到该根目录；\n"
         "~/ 按目标根目录展开，绝对路径按根目录内的相同层级映射；--download 反向恢复，缺项跳过。\n"
-        "配置：项目及默认 SSH 参数读取 ~/.plum_tools.yaml；\n"
+        f"配置：项目及默认 SSH 参数读取 {PathConfig.PLUM_YML_PATH}；\n"
         "SSH 参数优先使用命令行值，其次为主机别名配置，最后为 default_ssh_conf。"
     )
     parser.add_argument(

@@ -47,7 +47,8 @@ class PathConfig(StrEnum):
 
     HOME = os.environ["HOME"]
     ROOT = str(Path(__file__).resolve().parents[1])
-    PLUM_YML_NAME = ".plum_tools.yaml"  # 项目需要的配置文件名
-    PLUM_YML_PATH = os.path.join(HOME, PLUM_YML_NAME)  # 项目需要的配置文件路径
+    PLUM_YML_NAME = "config.yaml"  # 配置文件名（包内示例与用户配置同名）
+    PLUM_YML_PATH = os.path.join(HOME, ".config", "plum_tools", PLUM_YML_NAME)  # 用户配置文件路径
+    PLUM_YML_EXAMPLE_PATH = os.path.join(ROOT, PLUM_YML_NAME)  # 包内示例配置文件路径
     SSH_CONFIG_NAME = ".ssh/config"  # ssh配置文件名
     SSH_CONFIG_PATH = os.path.join(HOME, SSH_CONFIG_NAME)  # ssh配置文件路径

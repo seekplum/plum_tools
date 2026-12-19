@@ -114,7 +114,7 @@ class YmlConfig:
         """解析配置程序依赖的配置yml文件
 
         :param yml_path 项目依赖的yml配置文件路径
-        :example yml_path ~/.plum_tools.yml
+        :example yml_path ~/.config/plum_tools/config.yaml
 
         :return yml配置文件内容
         """
@@ -127,7 +127,7 @@ class YmlConfig:
                     data = obj.get_data()
                 except TypeError as e:
                     print_error(f"yml文件: {PathConfig.PLUM_YML_PATH} 格式错误, {e.args[0]}, 请参照以下格式进行修改")
-                    with open(os.path.join(PathConfig.ROOT, PathConfig.PLUM_YML_NAME), encoding="utf-8") as fp:
+                    with open(PathConfig.PLUM_YML_EXAMPLE_PATH, encoding="utf-8") as fp:
                         text = fp.read()
                     print_text(text)
                     sys.exit(1)
