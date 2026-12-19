@@ -11,6 +11,7 @@ from rich.console import Console
 
 from plum_tools._ide_recent.agent_storage import (
     discover_agent_targets,
+    is_codex_running,
     process_claude_project_dir_target,
     process_generic_sqlite_target,
     process_text_file_target,
@@ -22,6 +23,11 @@ from plum_tools._ide_recent.atuin_storage import (
 )
 from plum_tools._ide_recent.constants import CONFIRM_WORD, AppName, Command, ExitCode
 from plum_tools._ide_recent.models import PathRule, RecentPlan, TargetResult
+from plum_tools._ide_recent.orca_storage import (
+    discover_orca_targets,
+    is_orca_running,
+    process_orca_profile_state_target,
+)
 from plum_tools._ide_recent.plans import load_plan, read_plan_file, resolve_plan_path, save_plan
 from plum_tools._ide_recent.reporting import render_report
 from plum_tools._ide_recent.rewriter import parse_path_rules, parse_text_rules
@@ -94,6 +100,27 @@ def _scan_atuin_targets(
     return results
 
 
+def _scan_orca_targets(
+    apps: tuple[AppName, ...],
+    rules: tuple[PathRule, ...],
+    literals: tuple[tuple[str, str], ...],
+    *,
+    app_support_dir: Path | None,
+    home_dir: Path | None,
+) -> list[TargetResult]:
+    results: list[TargetResult] = []
+    for app, kind, path in discover_orca_targets(apps, app_support_dir=app_support_dir, home_dir=home_dir):
+        if kind == "orca_profile_state":
+            result = process_orca_profile_state_target(app, path, rules, apply=False, backup=False, literals=literals)
+        elif kind == "agent_sqlite":
+            result = process_generic_sqlite_target(app, path, rules, apply=False, backup=False, literals=literals)
+        else:
+            result = process_text_file_target(app, path, rules, apply=False, backup=False, literals=literals)
+        if result is not None:
+            results.append(result)
+    return results
+
+
 def _run_scan(
     args: argparse.Namespace,
     *,
@@ -113,6 +140,7 @@ def _run_scan(
         home_dir=home_dir,
     )
     results.extend(_scan_agent_targets(apps, rules, literals, home_dir=home_dir))
+    results.extend(_scan_orca_targets(apps, rules, literals, app_support_dir=app_support_dir, home_dir=home_dir))
     results.extend(_scan_atuin_targets(apps, rules, literals, home_dir=home_dir))
 
     plan = RecentPlan(
@@ -154,6 +182,7 @@ _LITERAL_PROCESSORS = {
     "text_file": process_text_file_target,
     "agent_sqlite": process_generic_sqlite_target,
     "atuin_history": process_atuin_history_target,
+    "orca_profile_state": process_orca_profile_state_target,
 }
 
 
@@ -236,16 +265,22 @@ def _run_execute(args: argparse.Namespace, *, home_dir: Path | None) -> int:  # 
     rules = parse_path_rules(plan.mappings, home=home_dir) if plan.mappings else ()
     literals = parse_text_rules(plan.replacements) if plan.replacements else ()
 
-    if not args.force:
-        running = detect_running_apps(plan.apps)
+    if not args.force and plan.results:
+        target_apps = tuple(dict.fromkeys(item.app for item in plan.results))
+        running = detect_running_apps(target_apps)
         running_names = [spec.display_name for spec in running]
-        if AppName.ATUIN in plan.apps and is_atuin_daemon_running():
+        if AppName.CODEX in target_apps and is_codex_running():
+            running_names.append("Codex")
+        if AppName.ORCA in target_apps and is_orca_running():
+            running_names.append("Orca")
+        if AppName.ATUIN in target_apps and is_atuin_daemon_running():
             running_names.append("Atuin daemon")
         if running_names:
             names = "、".join(running_names)
             error_console.print(
                 f"[{ReportStyle.ERROR}]已停止: 检测到 {names} 仍在运行，请先完全退出相关程序"
-                f"（IDE 使用 Cmd + Q，Atuin 使用 atuin daemon stop）后再执行 run，或使用 --force 强制写入。[/{ReportStyle.ERROR}]"
+                "（IDE/Orca 使用 Cmd + Q，Atuin 使用 atuin daemon stop）后再执行 run，"
+                f"或使用 --force 强制写入。[/{ReportStyle.ERROR}]"
             )
             return ExitCode.FAILURE
 

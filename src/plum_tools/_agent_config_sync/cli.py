@@ -18,14 +18,27 @@ from plum_tools._agent_config_sync.base import (
     unmock_template_value,
     write_or_diff,
 )
+from plum_tools.utils.constants import PathConfig
 from plum_tools.utils.parser import get_base_parser
 from plum_tools.utils.printer import AnsiStyle, display_path, emit, paint, print_styled
+from plum_tools.utils.utils import YmlConfig
 
 _MODE_HELP = "路径解析模式：chezmoi（经 chezmoi source-path 解析源文件）或 direct（直接读写目标路径）"
 
+_DEFAULT_CHEZMOI_SOURCE = ".local/share/chezmoi"
+
 
 def _default_root() -> Path:
-    return Path.home() / ".local/share/chezmoi"
+    """默认 chezmoi 源目录：优先取 config.yaml 的 chezmoi_source，缺省回退 XDG 路径。"""
+    fallback = Path.home() / _DEFAULT_CHEZMOI_SOURCE
+    yml_path = Path(PathConfig.PLUM_YML_PATH)
+    if not yml_path.exists():
+        return fallback
+    try:
+        configured = YmlConfig.parse_config_yml(PathConfig.PLUM_YML_PATH).get("chezmoi_source")
+    except SystemExit:
+        return fallback
+    return Path(str(configured)).expanduser() if configured else fallback
 
 
 def _select_adapters(agent_arg: str | None) -> list[AgentAdapter]:

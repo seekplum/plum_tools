@@ -71,6 +71,7 @@ class GlobalConf:
     ipmi_interval: int
     projects: list[ProjectConf]
     default_exclude: list[str]
+    chezmoi_source: str | None
     dynamic_data: dict
 
     def __init__(
@@ -79,12 +80,14 @@ class GlobalConf:
         ipmi_interval: int,
         projects: list[ProjectConf],
         default_exclude: list[str] | None = None,
+        chezmoi_source: str | None = None,
         **kwargs: dict[str, str],
     ) -> None:
         self.default_ssh_conf = default_ssh_conf
         self.ipmi_interval = ipmi_interval
         self.projects = projects
         self.default_exclude = default_exclude or []
+        self.chezmoi_source = chezmoi_source
         self.dynamic_data = kwargs
 
     def __post_init__(self) -> None:
@@ -100,6 +103,8 @@ class GlobalConf:
         self.__post_init__()
         data = asdict(self)
         data.pop("dynamic_data")
+        if data.get("chezmoi_source") is None:
+            data.pop("chezmoi_source")
         data.update(self.dynamic_data)
         return data
 

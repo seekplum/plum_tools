@@ -111,6 +111,7 @@ class AppName(DocStrEnum):
     CLAUDE = "claude", "Claude Code"
     CODEX = "codex", "Codex"
     ANTIGRAVITY = "antigravity", "Antigravity"
+    ORCA = "orca", "Orca"
     ATUIN = "atuin", "Atuin"
     ALL = "all", "全部"
 
@@ -178,6 +179,7 @@ CONCRETE_APPS: tuple[AppName, ...] = (
     AppName.CLAUDE,
     AppName.CODEX,
     AppName.ANTIGRAVITY,
+    AppName.ORCA,
     AppName.ATUIN,
 )
 

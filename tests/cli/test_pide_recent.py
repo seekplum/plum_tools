@@ -90,6 +90,7 @@ def test_scan_show_run_across_vscode_shared_storage_and_cursor_without_rescan(
     _create_vscdb(cursor_db, [{"folderUri": f"file://{home}/GolangProjects/src/org/svc"}])
 
     monkeypatch.setattr("plum_tools._ide_recent.service.detect_running_apps", lambda _: [])
+    monkeypatch.setattr("plum_tools._ide_recent.service.is_codex_running", lambda: False)
 
     # 1. scan 预览并保存计划（不改磁盘）
     args_scan = parse_args(
@@ -237,6 +238,7 @@ def test_trust_model_and_workspace_storage_hash_migration(tmp_path: Path, monkey
     (existing_new_ws / "state.vscdb").write_text("fresh-empty-state", encoding="utf-8")
 
     monkeypatch.setattr("plum_tools._ide_recent.service.detect_running_apps", lambda _: [])
+    monkeypatch.setattr("plum_tools._ide_recent.service.is_codex_running", lambda: False)
 
     assert (
         run(
@@ -307,6 +309,7 @@ def test_claude_codex_antigravity_scan_and_run_flow(tmp_path: Path, monkeypatch:
     (gemini_dir / "linked.md").symlink_to(external_file)
 
     monkeypatch.setattr("plum_tools._ide_recent.service.detect_running_apps", lambda _: [])
+    monkeypatch.setattr("plum_tools._ide_recent.service.is_codex_running", lambda: False)
 
     args_scan = parse_args(
         [
@@ -377,6 +380,7 @@ def test_atuin_scan_run_flow_daemon_guard_and_remote_sync_guide(
     records_db.write_bytes(b"encrypted-records")
 
     monkeypatch.setattr("plum_tools._ide_recent.service.detect_running_apps", lambda _: [])
+    monkeypatch.setattr("plum_tools._ide_recent.service.is_codex_running", lambda: False)
     monkeypatch.setattr("plum_tools._ide_recent.service.is_atuin_daemon_running", lambda: True)
 
     args_scan = parse_args(["scan", "--app", "atuin", "--map", f"{home}/PythonProjects={home}/projects", "--json"])
@@ -455,6 +459,7 @@ def test_atuin_replace_only_scan_and_run(
     conn.close()
 
     monkeypatch.setattr("plum_tools._ide_recent.service.detect_running_apps", lambda _: [])
+    monkeypatch.setattr("plum_tools._ide_recent.service.is_codex_running", lambda: False)
 
     args_scan = parse_args(["scan", "--app", "atuin", "--replace", f"{command}=myansible-playbook", "--json"])
     assert run(args_scan, app_support_dir=app_support, home_dir=home) == ExitCode.SUCCESS
@@ -467,6 +472,180 @@ def test_atuin_replace_only_scan_and_run(
     rows = dict(conn.execute("SELECT id, command FROM history").fetchall())
     conn.close()
     assert rows == {"h1": "myansible-playbook", "h2": "ls -la"}
+
+
+def test_orca_scan_show_run_and_running_guard(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Orca 支持 scan/show/run，运行中进程拦截且 run 不二次扫描。"""
+    monkeypatch.chdir(tmp_path)
+    home = tmp_path / "home"
+    app_support = home / "Library" / "Application Support"
+    orca_dir = app_support / "orca"
+    profile_db = orca_dir / "profiles" / "local-default" / "profile-state.db"
+    profile_db.parent.mkdir(parents=True)
+
+    conn = sqlite3.connect(profile_db)
+    conn.execute("""
+        CREATE TABLE profile_state_documents (
+            domain TEXT PRIMARY KEY NOT NULL,
+            payload TEXT NOT NULL,
+            domain_version INTEGER NOT NULL,
+            revision INTEGER NOT NULL,
+            updated_at INTEGER NOT NULL,
+            content_hash TEXT NOT NULL
+        )
+        """)
+    payload = json.dumps({"path": f"{home}/PythonProjects/plum_tools"}, separators=(",", ":"))
+    conn.execute(
+        "INSERT INTO profile_state_documents VALUES ('repos', ?, 1, 1, 1000, 'old-hash')",
+        (payload,),
+    )
+    conn.commit()
+    conn.close()
+
+    trust_json = orca_dir / "codex-hook-trust.json"
+    trust_json.write_text(json.dumps({"paths": [f"{home}/PythonProjects/plum_tools"]}), encoding="utf-8")
+
+    monkeypatch.setattr("plum_tools._ide_recent.service.detect_running_apps", lambda _: [])
+    monkeypatch.setattr("plum_tools._ide_recent.service.is_codex_running", lambda: False)
+    monkeypatch.setattr("plum_tools._ide_recent.service.is_orca_running", lambda: True)
+
+    args_scan = parse_args(["scan", "--app", "orca", "--map", f"{home}/PythonProjects={home}/projects", "--json"])
+    assert run(args_scan, app_support_dir=app_support, home_dir=home) == ExitCode.SUCCESS
+    scan_data = json.loads(capsys.readouterr().out)
+    assert scan_data["summary"]["matched_files"] == 2
+    assert {item["app"] for item in scan_data["targets"]} == {"orca"}
+
+    # Orca 或 daemon 运行中 -> 默认拒绝 run
+    assert run(parse_args(["run", "--yes"]), home_dir=home) == ExitCode.FAILURE
+    assert "Orca" in capsys.readouterr().err
+
+    # 停止 Orca 后执行 run，且不二次扫描
+    monkeypatch.setattr("plum_tools._ide_recent.service.is_orca_running", lambda: False)
+    monkeypatch.setattr(
+        "plum_tools._ide_recent.service.discover_orca_targets",
+        lambda *_a, **_kw: (_ for _ in ()).throw(AssertionError("run 不应二次扫描")),
+    )
+    assert run(parse_args(["run", "--yes"]), home_dir=home) == ExitCode.SUCCESS
+
+    conn = sqlite3.connect(profile_db)
+    updated_payload = conn.execute("SELECT payload FROM profile_state_documents WHERE domain = 'repos'").fetchone()[0]
+    conn.close()
+    assert json.loads(updated_payload) == {"path": f"{home}/projects/plum_tools"}
+    assert json.loads(trust_json.read_text(encoding="utf-8")) == {"paths": [f"{home}/projects/plum_tools"]}
+
+
+def test_run_only_checks_running_processes_for_planned_target_apps(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """scan --app all 仅命中 Antigravity 时，不应因 Orca/Atuin/IDE 运行状态误拦截 run。"""
+    monkeypatch.chdir(tmp_path)
+    home = tmp_path / "home"
+    app_support = home / "Library" / "Application Support"
+    note_file = home / ".gemini" / "antigravity" / "note.md"
+    note_file.parent.mkdir(parents=True)
+    note_file.write_text(f"repo: {home}/PythonProjects/plum_tools\n", encoding="utf-8")
+
+    monkeypatch.setattr(
+        "plum_tools._ide_recent.service.detect_running_apps",
+        lambda apps: [APP_SPECS[AppName.VSCODE]] if AppName.VSCODE in apps else [],
+    )
+    monkeypatch.setattr("plum_tools._ide_recent.service.is_orca_running", lambda: True)
+    monkeypatch.setattr("plum_tools._ide_recent.service.is_atuin_daemon_running", lambda: True)
+
+    args_scan = parse_args(["scan", "--app", "all", "--map", f"{home}/PythonProjects={home}/projects"])
+    assert run(args_scan, app_support_dir=app_support, home_dir=home) == ExitCode.SUCCESS
+    assert run(parse_args(["run", "--yes"]), home_dir=home) == ExitCode.SUCCESS
+    assert note_file.read_text(encoding="utf-8") == f"repo: {home}/projects/plum_tools\n"
+
+
+def test_codex_without_rowid_and_antigravity_summaries_db_with_fts5(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Codex WITHOUT ROWID 表与 Antigravity conversation_summaries.db（跳过 FTS5）均应正确重写。"""
+    monkeypatch.chdir(tmp_path)
+    home = tmp_path / "home"
+    app_support = home / "Library" / "Application Support"
+
+    codex_global = home / ".codex" / ".codex-global-state.sqlite"
+    codex_global.parent.mkdir(parents=True)
+    conn = sqlite3.connect(codex_global)
+    conn.execute("""
+        CREATE TABLE settings (
+            scope TEXT NOT NULL,
+            key TEXT NOT NULL,
+            value TEXT NOT NULL,
+            PRIMARY KEY (scope, key)
+        ) WITHOUT ROWID
+        """)
+    conn.execute(
+        "INSERT INTO settings VALUES ('global', 'workspace-roots', ?)",
+        (json.dumps([f"{home}/.local/share/chezmoi"]),),
+    )
+    conn.commit()
+    conn.close()
+
+    agy_desktop_summaries = home / ".gemini" / "antigravity" / "conversation_summaries.db"
+    agy_desktop_summaries.parent.mkdir(parents=True)
+    conn = sqlite3.connect(agy_desktop_summaries)
+    conn.execute("CREATE TABLE conversation_summaries (conversation_id TEXT PRIMARY KEY, workspace_uris TEXT)")
+    conn.execute(
+        "INSERT INTO conversation_summaries VALUES ('c0', ?)",
+        (json.dumps([f"file://{home}/.local/share/chezmoi"]),),
+    )
+    conn.commit()
+    conn.close()
+
+    agy_summaries = home / ".gemini" / "antigravity-cli" / "conversation_summaries.db"
+    agy_summaries.parent.mkdir(parents=True)
+    conn = sqlite3.connect(agy_summaries)
+    conn.execute("CREATE TABLE conversation_summaries (conversation_id TEXT PRIMARY KEY, workspace_uris TEXT)")
+    conn.execute(
+        "INSERT INTO conversation_summaries VALUES ('c1', ?)",
+        (json.dumps([f"file://{home}/.local/share/chezmoi"]),),
+    )
+    conn.execute("CREATE VIRTUAL TABLE conversations_fts USING fts5(title, workspace)")
+    conn.execute("INSERT INTO conversations_fts VALUES ('t1', ?)", (f"{home}/.local/share/chezmoi",))
+    conn.commit()
+    conn.close()
+
+    monkeypatch.setattr("plum_tools._ide_recent.service.detect_running_apps", lambda _: [])
+    monkeypatch.setattr("plum_tools._ide_recent.service.is_codex_running", lambda: True)
+
+    args_scan = parse_args(
+        [
+            "scan",
+            "--app",
+            "codex",
+            "antigravity",
+            "--map",
+            f"{home}/.local/share/chezmoi={home}/projects/github.com/seekplum/dotfiles",
+        ]
+    )
+    assert run(args_scan, app_support_dir=app_support, home_dir=home) == ExitCode.SUCCESS
+    # Codex 运行中 -> 默认拒绝 run
+    assert run(parse_args(["run", "--yes"]), home_dir=home) == ExitCode.FAILURE
+
+    monkeypatch.setattr("plum_tools._ide_recent.service.is_codex_running", lambda: False)
+    assert run(parse_args(["run", "--yes"]), home_dir=home) == ExitCode.SUCCESS
+
+    conn = sqlite3.connect(codex_global)
+    val = conn.execute("SELECT value FROM settings WHERE scope = 'global' AND key = 'workspace-roots'").fetchone()[0]
+    conn.close()
+    assert json.loads(val) == [f"{home}/projects/github.com/seekplum/dotfiles"]
+
+    conn = sqlite3.connect(agy_desktop_summaries)
+    desktop_uris = conn.execute(
+        "SELECT workspace_uris FROM conversation_summaries WHERE conversation_id = 'c0'"
+    ).fetchone()[0]
+    conn.close()
+    assert json.loads(desktop_uris) == [f"file://{home}/projects/github.com/seekplum/dotfiles"]
+
+    conn = sqlite3.connect(agy_summaries)
+    uris = conn.execute("SELECT workspace_uris FROM conversation_summaries WHERE conversation_id = 'c1'").fetchone()[0]
+    conn.close()
+    assert json.loads(uris) == [f"file://{home}/projects/github.com/seekplum/dotfiles"]
 
 
 def test_scan_requires_map_or_replace() -> None:
