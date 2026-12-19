@@ -126,6 +126,11 @@ def add_compact_argument(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--compact", action="store_true", help="紧凑展示结果，减少占用行数，默认关闭")
 
 
+def format_choices(choices: t.Iterable[t.Any]) -> str:
+    """把参数候选值渲染为 help 文本，枚举成员附带 desc 说明。"""
+    return "、".join(f"{choice}（{choice.desc}）" if getattr(choice, "desc", "") else str(choice) for choice in choices)
+
+
 def read_values_from_files(paths: t.Sequence[str]) -> list[str]:
     """按行读取一个或多个文本文件，返回去除首尾空白的非空行；# 开头的行视为注释。"""
     values: list[str] = []

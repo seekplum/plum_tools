@@ -8,6 +8,8 @@ STASH_UUID = "plum123456789987654321plum"
 COMMAND_TIMEOUT = 3  # 执行命令超时时间
 PROCESSES_NUMBER = 100  # 进程数量
 LOCAL_HOST = "__localhost__"
+# 扫描类命令缺省的项目根目录
+PROJECTS_DIR = Path.home() / "projects"
 
 
 class GitCommand(StrEnum):

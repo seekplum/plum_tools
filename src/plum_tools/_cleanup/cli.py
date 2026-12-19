@@ -21,8 +21,13 @@ from plum_tools._cleanup.constants import (
     Tool,
 )
 from plum_tools._cleanup.filesystem import directory_fd, display
-from plum_tools.utils.parser import get_base_parser, read_values_from_files
+from plum_tools.utils.constants import PROJECTS_DIR
+from plum_tools.utils.parser import format_choices, get_base_parser, read_values_from_files
+from plum_tools.utils.printer import display_path
 from plum_tools.utils.sorting import add_sort_argument
+
+# prune 仅接受 all 与原生工具类别，帮助与校验共用同一候选列表。
+_PRUNE_CATEGORY_CHOICES = tuple(c for c in Category if c == Category.ALL or c in PRUNE_CATEGORIES)
 
 # 帮助文字集中说明默认扫描范围、重建条件和原生工具限制。
 HELP_EPILOG = """示例:
@@ -202,7 +207,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     if args.command == Command.PRUNE:
         args.roots = []
         return args
-    args.root = args.root or [str(Path.cwd())]
+    args.root = args.root or [str(PROJECTS_DIR if PROJECTS_DIR.is_dir() else Path.cwd())]
     args.roots = _resolve_roots(args.root, parser) if args.categories & PROJECT_CATEGORIES else []
     return args
 
@@ -213,14 +218,17 @@ def _add_scan_arguments(scan: argparse.ArgumentParser) -> None:
         "--category",
         nargs="+",
         metavar="类别",
-        help="多个类别用空格分隔，默认 all（项目缓存、构建产物、依赖、系统元数据）；"
-        "另支持 user-cache、tools（仅 Homebrew）；原生工具用 prune",
+        choices=tuple(Category),
+        help="多个类别用空格分隔，默认 all；"
+        f"可选值：{format_choices(tuple(Category))}；"
+        "tools 仅枚举 Homebrew 下载缓存，docker、system-cache 请用 prune",
     )
     scan.add_argument(
         "--root",
         nargs="+",
         metavar="目录",
-        help="限定项目扫描目录，多个目录用空格分隔，默认当前工作目录；显式指定时仅支持项目类别",
+        help=f"限定项目扫描目录，多个目录用空格分隔，默认 {display_path(PROJECTS_DIR)}（不存在时当前目录）；"
+        "显式指定时仅支持项目类别",
     )
     scan.add_argument(
         "--exclude",
@@ -314,7 +322,8 @@ def _add_prune_arguments(parser: argparse.ArgumentParser) -> None:
             "--category",
             nargs="+",
             metavar="类别",
-            help="默认 all；支持 tools、system-cache、docker，多个类别用空格分隔",
+            choices=_PRUNE_CATEGORY_CHOICES,
+            help=f"默认 all；可选值：{format_choices(_PRUNE_CATEGORY_CHOICES)}",
         )
         child.add_argument(
             "--tool",

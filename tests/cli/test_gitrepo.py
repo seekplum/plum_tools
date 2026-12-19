@@ -43,17 +43,21 @@ def test_main(options: list[str], capsys: pytest.CaptureFixture[str]) -> None:
 
 
 @pytest.mark.parametrize(
-    ("options", "stash", "exclude"),
+    ("options", "stash", "exclude", "detail"),
     [
-        ([], True, ()),
-        (["--ignore-stash"], False, ()),
-        (["--exclude", ".venv"], True, (".venv",)),
-        (["--ignore-stash", "--exclude", ".venv"], False, (".venv",)),
+        ([], True, (), True),
+        (["--ignore-stash"], False, (), True),
+        (["--exclude", ".venv"], True, (".venv",), True),
+        (["--ignore-stash", "--exclude", ".venv"], False, (".venv",), True),
+        (["--no-detail"], True, (), False),
+        (["-d", "--no-detail"], True, (), False),
     ],
 )
-def test_main_scan_issues_stash_options(options: list[str], stash: bool, exclude: tuple[str, ...]) -> None:
+def test_main_scan_issues_stash_options(
+    options: list[str], stash: bool, exclude: tuple[str, ...], detail: bool
+) -> None:
     with (
-        mock.patch("sys.argv", ["gitrepo", "scan", "--status", "issues", "-d", *options, "-p", "/tmp/project"]),
+        mock.patch("sys.argv", ["gitrepo", "scan", "--status", "issues", *options, "-p", "/tmp/project"]),
         mock.patch("plum_tools.cli.gitrepo.scan_projects") as scan,
     ):
         main()
@@ -66,7 +70,8 @@ def test_main_scan_issues_stash_options(options: list[str], stash: bool, exclude
         stash=stash,
         host_filter=None,
         json_output=False,
-        detail=True,
+        detail=detail,
+        ignored_statuses=("submodule-pointer",),
         backend=mock.ANY,
     )
 
@@ -109,6 +114,9 @@ def test_main_hides_directory_error_table_without_errors(
     assert "扫描错误 0 个" in rendered
 
 
+_DEFAULT_STATUSES = ("unstaged", "untracked", "ahead", "detached", "unborn")
+
+
 @pytest.mark.parametrize("options", [[], ["--ignore-stash"], ["--ignore-stash", "--group-by", "name"]])
 def test_main_scan_stash_options(options: list[str]) -> None:
     with (
@@ -119,13 +127,14 @@ def test_main_scan_stash_options(options: list[str]) -> None:
     scan.assert_called_once_with(
         ["/tmp/project"],
         "name" if "name" in options else "remote",
-        ("all",),
+        _DEFAULT_STATUSES,
         False,
         (),
         stash="--ignore-stash" not in options,
         host_filter=None,
         json_output=False,
-        detail=False,
+        detail=True,
+        ignored_statuses=("submodule-pointer",),
         backend=mock.ANY,
     )
 
@@ -141,7 +150,7 @@ def test_main_scan_host_options(option: str, pattern: str) -> None:
     ):
         main()
     assert scan.call_count == 1
-    assert scan.call_args.args == (["/tmp/project"], "remote", ("all",), False, ())
+    assert scan.call_args.args == (["/tmp/project"], "remote", _DEFAULT_STATUSES, False, ())
     assert scan.call_args.kwargs["stash"] is False
     assert scan.call_args.kwargs["json_output"] is False
     pattern_filter = scan.call_args.kwargs["host_filter"]

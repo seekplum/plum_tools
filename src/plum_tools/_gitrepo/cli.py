@@ -3,10 +3,11 @@
 import argparse
 import fnmatch
 import re
-from pathlib import Path
 
 from plum_tools._gitrepo.constants import RepositorySortField, Status
+from plum_tools.utils.constants import PROJECTS_DIR
 from plum_tools.utils.parser import add_compact_argument
+from plum_tools.utils.printer import display_path
 from plum_tools.utils.sorting import add_sort_argument
 
 
@@ -51,7 +52,8 @@ def add_scan_parser(parser: argparse.ArgumentParser) -> None:
             "子模块改动随父仓库状态展示，不再单独列出；工作区内嵌套的独立克隆需显式指定其路径。\n"
             "依赖缓存、构建产物等大目录建议通过 --exclude 排除，可显著缩短遍历时间。\n"
             "终端和 JSON 输出将当前用户 Home 路径缩写为 ~。\n\n"
-            "状态（默认 all，多个值匹配任一）：\n" + "\n".join(f"  {status:<16} {status.desc}" for status in Status)
+            "状态（默认 unstaged untracked ahead detached unborn，多个值匹配任一；all 表示全部）：\n"
+            + "\n".join(f"  {status:<16} {status.desc}" for status in Status)
         ),
     )
     add_compact_argument(scan)
@@ -75,7 +77,11 @@ def add_scan_parser(parser: argparse.ArgumentParser) -> None:
         help="跳过已储藏记录的检查，默认检查",
     )
     scan.add_argument(
-        "-p", "--path", nargs="+", default=[str(Path.home())], help="扫描目录，可指定多个；默认用户主目录"
+        "-p",
+        "--path",
+        nargs="+",
+        default=[str(PROJECTS_DIR)],
+        help=f"扫描目录，可指定多个；默认 {display_path(PROJECTS_DIR)}",
     )
     scan.add_argument(
         "--exclude",
@@ -93,8 +99,9 @@ def add_scan_parser(parser: argparse.ArgumentParser) -> None:
     scan.add_argument(
         "-d",
         "--detail",
-        action="store_true",
-        help="显示工作区、分支差异、已储藏记录及重复仓库提交关系的详细信息，默认仅展示摘要",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="显示工作区、分支差异、已储藏记录及重复仓库提交关系的详细信息，默认开启，可用 --no-detail 关闭",
     )
     scan.add_argument(
         "--group-by",
@@ -106,15 +113,23 @@ def add_scan_parser(parser: argparse.ArgumentParser) -> None:
         "--status",
         nargs="+",
         choices=tuple(Status),
-        default=None,
+        default=[Status.UNSTAGED, Status.UNTRACKED, Status.AHEAD, Status.DETACHED, Status.UNBORN],
         metavar="STATUS",
-        help="按状态筛选目录，多个值用空格分隔，匹配任一；默认 all，可用值见下方状态说明",
+        help="按状态筛选目录，多个值用空格分隔，匹配任一；默认 unstaged untracked ahead detached unborn，all 表示全部",
     )
     scan.add_argument(
         "--ignore-status",
         nargs="+",
         choices=("submodule-pointer", "ahead", "behind", "detached"),
-        help="筛选前忽略指定状态，多个值用空格分隔。submodule-pointer 仅忽略子模块未暂存的提交指针变化",
+        default=["submodule-pointer"],
+        help="筛选前忽略指定状态，多个值用空格分隔，替换默认值。submodule-pointer 仅忽略子模块未暂存的提交指针变化",
+    )
+    scan.add_argument(
+        "--no-ignore-status",
+        dest="ignore_status",
+        action="store_const",
+        const=(),
+        help="不忽略任何状态，取消先前 --ignore-status 指定的忽略项",
     )
     scan.add_argument("--fetch", action="store_true", help="先更新所有已配置远程的引用，再检查状态；默认不更新引用")
     scan.add_argument(

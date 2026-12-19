@@ -40,6 +40,8 @@ def test_gitrepo_sort_preserves_groups_and_numeric_priority(
             "/unused",
             "--group-by",
             group_by,
+            "--status",
+            "all",
             "--sort",
             "stash",
             "untracked",
@@ -50,7 +52,7 @@ def test_gitrepo_sort_preserves_groups_and_numeric_priority(
     with mock.patch("plum_tools._gitrepo.scanner._collect_repositories", return_value=repos) as collect:
         gitrepo.main()
     assert collect.call_count == 1
-    assert collect.call_args.args[-1] is ("--json" in format_args)
+    assert collect.call_args.args[-1] is True  # detail 默认开启
     output = capsys.readouterr().out
     expected = [repos[1].path, repos[2].path, repos[0].path, repos[3].path]
     if "--json" in format_args:
