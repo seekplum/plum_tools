@@ -26,6 +26,8 @@ HELP_EPILOG = f"""示例:
   必须先运行 scan 扫描预览并保存计划文件（默认当前目录 {DEFAULT_PLAN_FILENAME}），再运行 run 执行。
   show 直接读取已有计划秒级预览；run 仅处理计划中已命中的目标，无需二次全盘扫描。
   --map 与 --app 均支持用空格一次传入多个值。
+  --replace OLD=NEW 支持命令/任意文本的字面替换（以最后一个 = 分隔，OLD 可含 =，NEW 不可），
+  作用于 atuin command 与 AI 工具的纯文本目标；scan 时 --map 与 --replace 至少提供一项。
   IDE（vscode / vscode-insiders / cursor / devin）：自动处理 sharedStorage、globalStorage（含信任列表）、
   storage.json 以及单文件夹工作区哈希目录（workspaceStorage/<hash>）迁移。
   AI 工具（claude / codex / antigravity / devin）：自动扫描非二进制 UTF-8 文本文件（自动避开 .pb、
@@ -44,9 +46,16 @@ def _add_scan_arguments(parser: argparse.ArgumentParser) -> None:
         "-m",
         dest="mappings",
         nargs="+",
-        required=True,
         metavar="OLD=NEW",
         help="一组或多组路径前缀映射（空格分隔），如 ~/PythonProjects=~/projects ~/WebProjects=~/projects",
+    )
+    parser.add_argument(
+        "--replace",
+        "-r",
+        dest="replacements",
+        nargs="+",
+        metavar="OLD=NEW",
+        help="一组或多组字面文本替换（空格分隔），如 'ansible-playbook ~/x/site.yml'=myansible-playbook",
     )
     parser.add_argument(
         "--app",
@@ -146,4 +155,6 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     args = parser.parse_args(argv)
     if args.command == Command.SCAN:
         args.app_names = [AppName(item) for item in args.apps]
+        if not args.mappings and not args.replacements:
+            parser.error("scan 需要 --map 或 --replace 至少提供一项")
     return args

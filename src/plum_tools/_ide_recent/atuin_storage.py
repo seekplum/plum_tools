@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import re
 import shutil
 import sqlite3
 import subprocess
@@ -16,6 +17,8 @@ from plum_tools._ide_recent.rewriter import rewrite_plain_text, rewrite_text
 _MAX_SAMPLE_CHANGES = 5
 _MAX_PREVIEW_LEN = 120
 _SQLITE_SIDECAR_SUFFIXES: tuple[str, ...] = ("-wal", "-shm")
+# pide_recent 自身命令会包含待替换的 OLD 文本，重写会破坏历史命令，默认整行跳过。
+_PIDERECENT_COMMAND = re.compile(r"(?<![\w.-])pide_recent(?![\w.-])")
 
 
 def resolve_atuin_data_dir(*, home_dir: Path | None = None) -> Path:
@@ -94,6 +97,7 @@ def _restore_sqlite_bundle(db_path: Path) -> None:
 def _scan_atuin_history(  # pylint: disable=too-many-locals
     conn: sqlite3.Connection,
     rules: tuple[PathRule, ...],
+    literals: tuple[tuple[str, str], ...] = (),
 ) -> tuple[list[tuple[str, str, int]], list[ChangeRecord]]:
     """扫描 history 表的 cwd 与 command 列，返回批量更新记录与变更摘要。"""
     columns = {row[1] for row in conn.execute("PRAGMA table_info(history)").fetchall()}
@@ -107,11 +111,13 @@ def _scan_atuin_history(  # pylint: disable=too-many-locals
     samples: list[ChangeRecord] = []
 
     for rowid, cwd, command in rows:
+        if isinstance(command, str) and _PIDERECENT_COMMAND.search(command):
+            continue
         new_cwd = rewrite_text(cwd, rules) if isinstance(cwd, str) else cwd
         cwd_changed = new_cwd != cwd
 
         if isinstance(command, str):
-            new_command, cmd_changes = rewrite_plain_text(command, rules)
+            new_command, cmd_changes = rewrite_plain_text(command, rules, literals)
             command_changed = bool(cmd_changes)
         else:
             new_command = command
@@ -174,13 +180,14 @@ def process_atuin_history_target(
     *,
     apply: bool,
     backup: bool,
+    literals: tuple[tuple[str, str], ...] = (),
 ) -> TargetResult | None:
     """扫描并安全更新 Atuin history.db（cwd/command），并在启用 Sync v2 时重建 records.db。"""
     records_exists = (db_path.parent / "records.db").is_file() and not (db_path.parent / "records.db").is_symlink()
 
     conn = sqlite3.connect(db_path)
     try:
-        updates, changes = _scan_atuin_history(conn, rules)
+        updates, changes = _scan_atuin_history(conn, rules, literals)
         if not updates:
             return None
 

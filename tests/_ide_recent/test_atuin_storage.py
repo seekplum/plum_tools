@@ -99,6 +99,34 @@ def test_process_atuin_history_updates_cwd_and_command_with_boundaries(tmp_path:
     ]
 
 
+def test_process_atuin_history_skips_pide_recent_commands(tmp_path: Path) -> None:
+    """pide_recent 自身命令含待替换文本，整行跳过以免破坏历史。"""
+    home = tmp_path / "home"
+    history_db = home / ".local" / "share" / "atuin" / "history.db"
+    self_cmd = "pide_recent scan --app atuin --replace 'ansible-playbook=alias'"
+    _create_atuin_history_db(
+        history_db,
+        [
+            ("1", str(home), self_cmd),
+            ("2", str(home), f"cd {home}/old && ls && pide_recent show"),
+            ("3", f"{home}/old", "ansible-playbook=alias && echo done"),
+        ],
+    )
+    rules = parse_path_rules([f"{home}/old={home}/new"], home=home)
+    literals = (("ansible-playbook", "alias"),)
+
+    applied = process_atuin_history_target(
+        AppName.ATUIN, history_db, rules, apply=True, backup=False, literals=literals
+    )
+    assert applied is not None
+    rows = _read_atuin_rows(history_db)
+    # 第 1、2 行是 pide_recent 命令，cwd 与 command 均保持原样。
+    assert rows[0] == ("1", str(home), self_cmd)
+    assert rows[1] == ("2", str(home), f"cd {home}/old && ls && pide_recent show")
+    # 第 3 行正常替换字面规则与路径规则。
+    assert rows[2] == ("3", f"{home}/new", "alias=alias && echo done")
+
+
 def test_process_atuin_records_rebuild_and_error_guards(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     home = tmp_path / "home"
     atuin_dir = home / ".local" / "share" / "atuin"

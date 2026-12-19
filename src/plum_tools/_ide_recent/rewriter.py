@@ -74,6 +74,25 @@ def parse_path_rules(raw_mappings: Sequence[str], *, home: Path | None = None) -
     return tuple(rules)
 
 
+def parse_text_rules(raw_replacements: Sequence[str]) -> tuple[tuple[str, str], ...]:
+    """解析 OLD=NEW 字面替换列表，以最后一个 = 分隔（OLD 可包含 =，NEW 不可）。"""
+    rules: list[tuple[str, str]] = []
+    seen: set[str] = set()
+    for raw in raw_replacements:
+        if "=" not in raw:
+            raise ValueError(f"无效的替换格式: {raw!r}，应为 OLD=NEW")
+        old, new = raw.rsplit("=", 1)
+        if not old or not new:
+            raise ValueError(f"替换内容不能为空: {raw!r}")
+        if old == new:
+            raise ValueError(f"替换两侧内容相同: {raw!r}")
+        if old in seen:
+            raise ValueError(f"存在重复的替换源: {old!r}")
+        seen.add(old)
+        rules.append((old, new))
+    return tuple(rules)
+
+
 def _replace_prefix(path: str, old: str, new: str) -> str | None:
     """按路径边界替换前缀，避免 /foo 误匹配 /foobar。"""
     if path == old:
@@ -183,14 +202,23 @@ def _build_plain_text_replacements(rules: tuple[PathRule, ...]) -> list[tuple[re
     return patterns
 
 
-def rewrite_plain_text(content: str, rules: tuple[PathRule, ...]) -> tuple[str, list[ChangeRecord]]:
-    """按路径边界批量替换纯文本内容中的旧路径前缀，返回新文本与变更记录。"""
-    patterns = _build_plain_text_replacements(rules)
-    # 先用 C 层子串包含快速预筛，未命中任何规则前缀时跳过正则扫描以加速大目录扫描。
-    if not any(old_str in content for _, old_str, _ in patterns):
-        return content, []
+def rewrite_plain_text(
+    content: str,
+    rules: tuple[PathRule, ...],
+    literals: tuple[tuple[str, str], ...] = (),
+) -> tuple[str, list[ChangeRecord]]:
+    """先按字面规则精确替换，再按路径边界批量替换旧路径前缀，返回新文本与变更记录。"""
     updated = content
     changes: list[ChangeRecord] = []
+    for old, new in literals:
+        count = updated.count(old)
+        if count:
+            updated = updated.replace(old, new)
+            changes.append(ChangeRecord(old=f"{old} (×{count})", new=new))
+    patterns = _build_plain_text_replacements(rules)
+    # 先用 C 层子串包含快速预筛，未命中任何规则前缀时跳过正则扫描以加速大目录扫描。
+    if not any(old_str in updated for _, old_str, _ in patterns):
+        return updated, changes
     for pattern, old_str, new_str in patterns:
         if old_str not in updated:
             continue

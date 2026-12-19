@@ -73,6 +73,7 @@ class RecentPlan:
 
     apps: tuple[AppName, ...]
     mappings: tuple[str, ...]
+    replacements: tuple[str, ...]
     skip_workspace_hash: bool
     results: tuple[TargetResult, ...]
     created_at: float

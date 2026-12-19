@@ -11,6 +11,7 @@ from plum_tools._ide_recent.rewriter import (
     dedup_recent_entries,
     encode_claude_project_prefix,
     parse_path_rules,
+    parse_text_rules,
     rewrite_claude_dir_name,
     rewrite_json,
     rewrite_plain_text,
@@ -117,3 +118,40 @@ def test_rewrite_plain_text_and_claude_dir_name(tmp_path: Path) -> None:
     old_dir = f"{home_prefix}-PythonProjects-github-com-seekplum-plum-tools"
     new_dir = rewrite_claude_dir_name(old_dir, rules)
     assert new_dir == f"{home_prefix}-projects-github-com-seekplum-plum-tools"
+
+
+def test_parse_text_rules_uses_last_equals_and_validates() -> None:
+    rules = parse_text_rules(
+        [
+            "ansible-playbook ~/x/site.yml -e @~/x/vars.yml=deploy",
+            "cmd -e a=b=other",
+        ]
+    )
+    assert rules == (
+        ("ansible-playbook ~/x/site.yml -e @~/x/vars.yml", "deploy"),
+        ("cmd -e a=b", "other"),
+    )
+
+    with pytest.raises(ValueError, match="无效的替换格式"):
+        parse_text_rules(["no-equals"])
+    with pytest.raises(ValueError, match="不能为空"):
+        parse_text_rules(["=alias"])
+    with pytest.raises(ValueError, match="不能为空"):
+        parse_text_rules(["cmd="])
+    with pytest.raises(ValueError, match="相同"):
+        parse_text_rules(["cmd=cmd"])
+    with pytest.raises(ValueError, match="重复"):
+        parse_text_rules(["cmd=a", "cmd=b"])
+
+
+def test_rewrite_plain_text_applies_literals_before_path_rules(tmp_path: Path) -> None:
+    home = tmp_path / "home"
+    rules = parse_path_rules([f"{home}/old={home}/new"], home=home)
+    literals = parse_text_rules([f"run {home}/old/script.sh --flag=x=quick"])
+
+    # 字面规则先命中整条命令，命令内的旧路径不再被路径规则二次改写。
+    text = f"prefix run {home}/old/script.sh --flag=x suffix {home}/old/file"
+    updated, changes = rewrite_plain_text(text, rules, literals)
+    assert updated == f"prefix quick suffix {home}/new/file"
+    assert len(changes) == 2
+    assert changes[0].old == f"run {home}/old/script.sh --flag=x (×1)"

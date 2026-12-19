@@ -69,6 +69,7 @@ def save_plan(path: Path, plan: RecentPlan, *, allow_overwrite: bool) -> None:
         "options": {
             "apps": [str(app) for app in plan.apps],
             "mappings": list(plan.mappings),
+            "replacements": list(plan.replacements),
             "skip_workspace_hash": plan.skip_workspace_hash,
         },
         "targets": [item.to_plan_dict() for item in plan.results],
@@ -125,6 +126,7 @@ def load_plan(path: Path) -> tuple[RecentPlan, tuple[int, int, int, int], str]:
         options = data["options"]
         apps = tuple(AppName(app) for app in options["apps"])
         mappings = tuple(str(m) for m in options["mappings"])
+        replacements = tuple(str(r) for r in options.get("replacements", []))
         skip_workspace_hash = bool(options["skip_workspace_hash"])
         results = tuple(TargetResult.from_plan_dict(item) for item in data["targets"])
         created_at = float(data["created_at"])
@@ -134,6 +136,7 @@ def load_plan(path: Path) -> tuple[RecentPlan, tuple[int, int, int, int], str]:
     plan = RecentPlan(
         apps=apps,
         mappings=mappings,
+        replacements=replacements,
         skip_workspace_hash=skip_workspace_hash,
         results=results,
         created_at=created_at,

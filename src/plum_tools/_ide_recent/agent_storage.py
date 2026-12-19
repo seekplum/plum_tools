@@ -166,6 +166,7 @@ def process_text_file_target(
     *,
     apply: bool,
     backup: bool,
+    literals: tuple[tuple[str, str], ...] = (),
 ) -> TargetResult | None:
     """按路径边界替换单个纯文本文件中的旧路径前缀。"""
     try:
@@ -173,7 +174,7 @@ def process_text_file_target(
     except (OSError, UnicodeDecodeError):
         return None
 
-    updated, changes = rewrite_plain_text(original, rules)
+    updated, changes = rewrite_plain_text(original, rules, literals)
     if not changes:
         return None
 
@@ -199,10 +200,11 @@ def _quote_ident(name: str) -> str:
     return '"' + name.replace('"', '""') + '"'
 
 
-def _scan_table_updates(
+def _scan_table_updates(  # pylint: disable=too-many-locals
     conn: sqlite3.Connection,
     table: str,
     rules: tuple[PathRule, ...],
+    literals: tuple[tuple[str, str], ...] = (),
 ) -> tuple[list[tuple[str, int, str]], list[ChangeRecord]]:
     """扫描单张表中的所有文本单元格，返回待更新记录与变更摘要。"""
     quoted_table = _quote_ident(table)
@@ -222,7 +224,7 @@ def _scan_table_updates(
         for col_name, value in zip(columns, row[1:], strict=True):
             if not isinstance(value, str):
                 continue
-            new_val, cell_changes = rewrite_plain_text(value, rules)
+            new_val, cell_changes = rewrite_plain_text(value, rules, literals)
             if cell_changes:
                 updates.append((col_name, rowid, new_val))
                 changes.append(ChangeRecord(old=f"{table}.{col_name}#{rowid}", new=f"替换 {len(cell_changes)} 处"))
@@ -251,6 +253,7 @@ def process_generic_sqlite_target(
     *,
     apply: bool,
     backup: bool,
+    literals: tuple[tuple[str, str], ...] = (),
 ) -> TargetResult | None:
     """扫描并安全更新通用 SQLite 数据库（如 Codex state.sqlite）中的文本列路径。"""
     try:
@@ -267,7 +270,7 @@ def process_generic_sqlite_target(
         all_updates: list[tuple[str, str, int, str]] = []
         all_changes: list[ChangeRecord] = []
         for table in tables:
-            table_updates, table_changes = _scan_table_updates(conn, table, rules)
+            table_updates, table_changes = _scan_table_updates(conn, table, rules, literals)
             all_updates.extend((table, col, rowid, val) for col, rowid, val in table_updates)
             all_changes.extend(table_changes)
 

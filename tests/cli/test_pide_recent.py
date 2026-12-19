@@ -415,3 +415,61 @@ def test_atuin_scan_run_flow_daemon_guard_and_remote_sync_guide(
     conn.close()
     assert row == (f"{home}/projects/plum_tools", f"cd {home}/projects/plum_tools && uv run pytest")
     assert records_db.read_bytes() == b"new-records"
+
+
+def test_atuin_replace_only_scan_and_run(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """--replace 支持整条命令字面替换，无需 --map 路径映射。"""
+    monkeypatch.chdir(tmp_path)
+    home = tmp_path / "home"
+    app_support = home / "Library" / "Application Support"
+    atuin_dir = home / ".local" / "share" / "atuin"
+    atuin_dir.mkdir(parents=True)
+    history_db = atuin_dir / "history.db"
+
+    conn = sqlite3.connect(history_db)
+    conn.execute("""
+        CREATE TABLE history (
+            id TEXT PRIMARY KEY,
+            timestamp INTEGER NOT NULL,
+            duration INTEGER NOT NULL,
+            exit INTEGER NOT NULL,
+            command TEXT NOT NULL,
+            cwd TEXT NOT NULL,
+            session TEXT NOT NULL,
+            hostname TEXT NOT NULL,
+            deleted_at INTEGER
+        )
+        """)
+    command = "ansible-playbook ~/deploy/site.yml -e @~/deploy/v.yml --check"
+    conn.execute(
+        "INSERT INTO history VALUES (?, 1, 10, 0, ?, ?, 's1', 'mac', NULL)",
+        ("h1", command, str(home)),
+    )
+    conn.execute(
+        "INSERT INTO history VALUES (?, 2, 5, 0, 'ls -la', ?, 's1', 'mac', NULL)",
+        ("h2", str(home)),
+    )
+    conn.commit()
+    conn.close()
+
+    monkeypatch.setattr("plum_tools._ide_recent.service.detect_running_apps", lambda _: [])
+
+    args_scan = parse_args(["scan", "--app", "atuin", "--replace", f"{command}=myansible-playbook", "--json"])
+    assert run(args_scan, app_support_dir=app_support, home_dir=home) == ExitCode.SUCCESS
+    scan_data = json.loads(capsys.readouterr().out)
+    assert scan_data["summary"]["matched_files"] == 1
+    assert any(change["new"] == "myansible-playbook" for change in scan_data["targets"][0]["changes"])
+
+    assert run(parse_args(["run", "--yes"]), home_dir=home) == ExitCode.SUCCESS
+    conn = sqlite3.connect(history_db)
+    rows = dict(conn.execute("SELECT id, command FROM history").fetchall())
+    conn.close()
+    assert rows == {"h1": "myansible-playbook", "h2": "ls -la"}
+
+
+def test_scan_requires_map_or_replace() -> None:
+    with pytest.raises(SystemExit) as error:
+        parse_args(["scan"])
+    assert error.value.code == 2
