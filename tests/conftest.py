@@ -1,5 +1,6 @@
-"""pytest 共享夹具，保证依赖终端宽度的展示测试输出稳定。"""
+"""pytest 共享夹具，稳定终端宽度并隔离 Git 环境变量。"""
 
+import os
 from pathlib import Path
 
 import pytest
@@ -9,6 +10,14 @@ import pytest
 def _stable_terminal_width(monkeypatch: pytest.MonkeyPatch) -> None:
     """固定终端宽度，避免环境 COLUMNS 落在 rich 折叠区间导致渲染输出不稳定。"""
     monkeypatch.setenv("COLUMNS", "200")
+
+
+@pytest.fixture(autouse=True)  # noqa
+def _isolate_git_environment(monkeypatch: pytest.MonkeyPatch) -> None:
+    """隔离提交 hook 或 worktree 注入的 GIT_* 环境变量，避免测试污染宿主仓库。"""
+    for name in tuple(os.environ):
+        if name.startswith("GIT_"):
+            monkeypatch.delenv(name, raising=False)
 
 
 @pytest.fixture

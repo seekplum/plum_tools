@@ -22,14 +22,6 @@ from plum_tools.cli.pcompare import main as compare_main
 from plum_tools.utils.git_history import CommitRelationStatus
 
 
-@pytest.fixture(autouse=True)  # noqa
-def _isolate_git_environment(monkeypatch: pytest.MonkeyPatch) -> None:
-    """隔离提交 hook 的 Git 环境，保证临时仓库使用各自的索引和对象。"""
-    for name in tuple(os.environ):
-        if name.startswith("GIT_"):
-            monkeypatch.delenv(name)
-
-
 def _local_git(path: Path, *args: str, data: str | None = None) -> str:
     executable = shutil.which("git")
     assert executable is not None
