@@ -35,7 +35,6 @@ def test_gitrepo_sort_preserves_groups_and_numeric_priority(
         "sys.argv",
         [
             "gitrepo",
-            "scan",
             "-p",
             "/unused",
             "--group-by",
@@ -303,7 +302,7 @@ def test_pping_sorts_numeric_addresses(
 @pytest.mark.parametrize(
     "command,args,entry,boundary",
     [
-        ("gitrepo", ["scan"], gitrepo.main, "plum_tools.cli.gitrepo.scan_projects"),
+        ("gitrepo", [], gitrepo.main, "plum_tools.cli.gitrepo.scan_projects"),
         ("agent_usage_report", [], usage_cli.main, "plum_tools._agent_usage.cli.collect"),
         ("pfind_imports", [], pfind_imports.main, "plum_tools.cli.pfind_imports.find_imports"),
         ("pcompare", ["a", "b"], pcompare.main, "plum_tools.cli.pcompare.compare_paths"),

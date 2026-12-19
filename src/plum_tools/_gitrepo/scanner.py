@@ -28,10 +28,16 @@ from plum_tools.utils.sorting import SortField
 _MAX_WORKERS = 16
 
 
-def walk_directories(  # noqa: C901
-    paths: list[str], errors: list[DirectoryScanError], exclude: tuple[str, ...] = ()
+def walk_directories(  # noqa: C901  # pylint: disable=too-many-locals
+    paths: list[str],
+    errors: list[DirectoryScanError],
+    exclude: tuple[str, ...] = (),
+    max_depth: int = 0,
 ) -> Generator[tuple[str, list[str], list[str]], None, None]:
-    """遍历 paths 中不重复的目录，按名称或路径排除子树，错误追加至 errors。"""
+    """遍历 paths 中不重复的目录，按名称或路径排除子树，错误追加至 errors。
+
+    max_depth 限制相对每个扫描根目录的向下层数（根目录为第 0 层），0 表示不限制。
+    """
     visited: set[str] = set()
     excluded_names: set[str] = set()
     excluded_paths: set[Path] = set()
@@ -71,6 +77,8 @@ def walk_directories(  # noqa: C901
                 for name in dirs
                 if name != ".git" and name not in excluded_names and Path(root, name) not in excluded_paths
             ]
+            if max_depth and len(Path(root).relative_to(base).parts) >= max_depth:
+                dirs.clear()
 
 
 def iter_repositories(
@@ -78,13 +86,15 @@ def iter_repositories(
     errors: list[DirectoryScanError],
     exclude: tuple[str, ...] = (),
     progress: RepositoryProgress | None = None,
+    max_depth: int = 0,
 ) -> Generator[str, None, None]:
     """遍历 paths，按目录名或路径排除 exclude，逐个返回仓库路径。
 
     遍历错误追加至 errors，通过 progress 更新发现数量。
     发现普通仓库后不再深入其工作区；包含 .meta.yaml 的 meta 容器仓库会继续下钻发现子仓库。
+    max_depth 限制相对每个扫描根目录的向下层数，0 表示不限制。
     """
-    for root, dirs, files in walk_directories(paths, errors, exclude):
+    for root, dirs, files in walk_directories(paths, errors, exclude, max_depth):
         if ".git" in dirs or ".git" in files:
             if META_WORKSPACE_FILE not in files:
                 dirs.clear()
@@ -110,6 +120,7 @@ def _collect_repositories(  # pylint: disable=too-many-locals,too-many-arguments
     *,
     ignored_statuses: tuple[str, ...] = (),
     backend: GitBackend | None = None,
+    max_depth: int = 0,
 ) -> list[Repository]:
     repos: list[Repository] = []
     git_backend = backend or default_backend()
@@ -131,7 +142,7 @@ def _collect_repositories(  # pylint: disable=too-many-locals,too-many-arguments
     with ThreadPoolExecutor(max_workers=_MAX_WORKERS) as pool:
         pending: set[Future[Repository]] = set()
         try:
-            for path in iter_repositories(paths, errors, exclude, progress):
+            for path in iter_repositories(paths, errors, exclude, progress, max_depth):
                 future = pool.submit(copy_context().run, scan_repository, path)
                 future.add_done_callback(report)
                 pending.add(future)
@@ -170,10 +181,12 @@ def scan_projects(  # pylint: disable=too-many-arguments,too-many-locals
     sort: list[SortField] | None = None,
     ignored_statuses: tuple[str, ...] = (),
     backend: GitBackend | None = None,
+    max_depth: int = 0,
 ) -> None:
     """扫描 paths，按 group_by 合并，用 statuses 和 host_filter 筛选结果。
     detail 展示文件及 stash 详情；JSON 始终包含详情，compact 仅精简表格。
     backend 缺省为 subprocess 实现（行为不变），可注入 pygit2 后端加速。
+    max_depth 限制相对每个扫描根目录的向下层数，0 表示不限制。
     """
     errors: list[DirectoryScanError] = []
     with RepositoryProgress(Console(stderr=json_output)) as progress:
@@ -187,13 +200,14 @@ def scan_projects(  # pylint: disable=too-many-arguments,too-many-locals
             detail or json_output,
             **({"ignored_statuses": ignored_statuses} if ignored_statuses else {}),
             backend=backend,
+            max_depth=max_depth,
         )
         progress.update(progress.checking, description="比较重复仓库")
         compare_duplicate_heads(repos, group_by)
     if json_output:
         report = _build_scan_report(repos, errors, group_by, statuses, host_filter, sort)
         write_json_result(
-            "scan",
+            "gitrepo",
             report.summary,
             _scan_json_repositories(report),
             errors,
@@ -203,6 +217,7 @@ def scan_projects(  # pylint: disable=too-many-arguments,too-many-locals
                 **({"ignored_statuses": list(ignored_statuses)} if ignored_statuses else {}),
                 "fetch": fetch,
                 "stash_checked": stash,
+                "max_depth": max_depth,
             },
             schema_version=2,
         )

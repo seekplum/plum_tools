@@ -2,6 +2,19 @@
 
 from plum_tools.utils.enums import DocStrEnum
 
+# 默认按目录名排除的依赖与缓存目录，--no-ignore 可关闭。
+DEFAULT_EXCLUDES = (
+    ".venv",
+    "venv",
+    "node_modules",
+    "__pycache__",
+    ".mypy_cache",
+    ".pytest_cache",
+    ".ruff_cache",
+    ".tox",
+    ".nox",
+)
+
 
 class Status(DocStrEnum):
     """仓库筛选值与状态说明。"""

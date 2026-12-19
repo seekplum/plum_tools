@@ -122,7 +122,7 @@ def test_scan_json_includes_all_results_and_details(
     captured = capsys.readouterr()
     payload = json.loads(captured.out)
     assert payload["schema_version"] == 2
-    assert payload["command"] == "scan"
+    assert payload["command"] == "gitrepo"
     assert payload["options"]["stash_checked"] is stash
     assert payload["summary"]["repository_count"] == 3
     assert payload["summary"]["issue_repository_count"] == 2

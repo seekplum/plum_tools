@@ -53,10 +53,10 @@ uv sync
 
 ```bash
 # 查找存在异常的 Git 仓库
-gitrepo scan -p ~/PythonProjects --status issues
+gitrepo -p ~/PythonProjects --status issues
 
 # 按目录名集中展示重复仓库及提交对比
-gitrepo scan -p ~/PythonProjects --group-by name --status duplicate --detail
+gitrepo -p ~/PythonProjects --group-by name --status duplicate --detail
 
 # 比较两个目录
 pcompare ./backup_a ./backup_b

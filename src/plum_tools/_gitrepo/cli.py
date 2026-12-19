@@ -4,7 +4,7 @@ import argparse
 import fnmatch
 import re
 
-from plum_tools._gitrepo.constants import RepositorySortField, Status
+from plum_tools._gitrepo.constants import DEFAULT_EXCLUDES, RepositorySortField, Status
 from plum_tools.utils.constants import PROJECTS_DIR
 from plum_tools.utils.parser import add_compact_argument
 from plum_tools.utils.printer import display_path
@@ -24,38 +24,29 @@ def compile_host_regex(value: str) -> re.Pattern[str]:
         raise argparse.ArgumentTypeError(f"无效的主机正则表达式：{exc}") from exc
 
 
-def add_scan_parser(parser: argparse.ArgumentParser) -> None:
-    """为 parser 添加必选的 scan 子命令及筛选、详情参数，默认检查 stash。"""
+def add_scan_arguments(parser: argparse.ArgumentParser) -> None:
+    """为 parser 添加扫描参数，默认检查 stash。"""
     parser.description = "递归检查 Git 仓库状态，查找重复克隆和本地差异。"  # noqa
     parser.epilog = (
-        "示例：\n  gitrepo scan -p ~/PythonProjects --status issues -d\n"
-        "  gitrepo scan -p ~/PythonProjects --status duplicate"
+        "示例：\n"
+        "  gitrepo -p ~/PythonProjects --status duplicate\n"
+        "  gitrepo -p . --status ahead stash\n"
+        "  gitrepo -p . --status issues -d\n"
+        "  gitrepo -p . --group-by name\n"
+        "  gitrepo -p . --host '*.xxx.net|github.com'\n"
+        "  gitrepo -p . --host-regex '.*\\.xxx\\.net|github\\.com' --json\n"
+        "  gitrepo -p ~/GoProjects --exclude ~/GoProjects/pkg/mod\n\n"
+        "远程分组依据全部远程地址的直接或间接关联。\n"
+        "默认只与本地缓存的远程跟踪引用比较，可用 --fetch 更新引用。\n\n"
+        "重复状态、统计和提交对比使用 --group-by 指定的分组依据。\n"
+        "name 模式跨主机按目录名判断重复、比较提交和标记最新时间，统一在一张表内展示。\n"
+        "子模块改动随父仓库状态展示，不再单独列出；工作区内嵌套的独立克隆需显式指定其路径。\n"
+        "依赖缓存、构建产物等大目录默认按目录名排除（.venv、node_modules 等），可通过 --exclude 追加，--no-ignore 取消默认排除。\n"
+        "终端和 JSON 输出将当前用户 Home 路径缩写为 ~。\n\n"
+        "状态（默认 unstaged untracked ahead detached unborn，多个值匹配任一；all 表示全部）：\n"
+        + "\n".join(f"  {status:<16} {status.desc}" for status in Status)
     )
-    subparsers = parser.add_subparsers(dest="command", required=True, title="子命令", metavar="{scan}")
-    scan = subparsers.add_parser(
-        "scan",
-        help="扫描 Git 仓库，按远程关联或目录名合并展示",
-        description="扫描 Git 仓库，remote 模式按远程主机分表，name 模式在一张表内按目录名合并展示。",
-        epilog=(
-            "示例：\n"
-            "  gitrepo scan -p ~/PythonProjects --status duplicate\n"
-            "  gitrepo scan -p . --status ahead stash\n"
-            "  gitrepo scan -p . --status issues -d\n"
-            "  gitrepo scan -p . --group-by name\n"
-            "  gitrepo scan -p . --host '*.xxx.net|github.com'\n"
-            "  gitrepo scan -p . --host-regex '.*\\.xxx\\.net|github\\.com' --json\n"
-            "  gitrepo scan -p ~/GoProjects --exclude ~/GoProjects/pkg/mod\n\n"
-            "远程分组依据全部远程地址的直接或间接关联。\n"
-            "默认只与本地缓存的远程跟踪引用比较，可用 --fetch 更新引用。\n\n"
-            "重复状态、统计和提交对比使用 --group-by 指定的分组依据。\n"
-            "name 模式跨主机按目录名判断重复、比较提交和标记最新时间，统一在一张表内展示。\n"
-            "子模块改动随父仓库状态展示，不再单独列出；工作区内嵌套的独立克隆需显式指定其路径。\n"
-            "依赖缓存、构建产物等大目录建议通过 --exclude 排除，可显著缩短遍历时间。\n"
-            "终端和 JSON 输出将当前用户 Home 路径缩写为 ~。\n\n"
-            "状态（默认 unstaged untracked ahead detached unborn，多个值匹配任一；all 表示全部）：\n"
-            + "\n".join(f"  {status:<16} {status.desc}" for status in Status)
-        ),
-    )
+    scan = parser
     add_compact_argument(scan)
     add_sort_argument(
         scan,
@@ -88,6 +79,13 @@ def add_scan_parser(parser: argparse.ArgumentParser) -> None:
         nargs="+",
         default=[],
         help="按目录名或具体路径排除整个子树，路径支持绝对路径、相对当前目录的路径及 ~；默认无额外排除",
+    )
+    scan.add_argument(
+        "--no-ignore",
+        dest="use_default_excludes",
+        action="store_false",
+        default=True,
+        help=f"不应用默认排除目录（{'、'.join(DEFAULT_EXCLUDES)}），仅使用 --exclude/--exclude-file 指定的排除项",
     )
     scan.add_argument(
         "--exclude-file",
@@ -130,6 +128,13 @@ def add_scan_parser(parser: argparse.ArgumentParser) -> None:
         action="store_const",
         const=(),
         help="不忽略任何状态，取消先前 --ignore-status 指定的忽略项",
+    )
+    scan.add_argument(
+        "--max-depth",
+        type=int,
+        default=3,
+        metavar="N",
+        help="限制向下遍历深度（相对每个 -p 根目录，根目录为第 0 层），层数越小扫描越快但可能漏掉深层仓库；0 表示不限制；默认 3",
     )
     scan.add_argument("--fetch", action="store_true", help="先更新所有已配置远程的引用，再检查状态；默认不更新引用")
     scan.add_argument(

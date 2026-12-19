@@ -237,6 +237,7 @@ def test_scan_json_filtering_preserves_all_scan_totals(
         detail: bool,
         *,
         backend: object = None,
+        max_depth: int = 0,
     ) -> list[Repository]:
         assert paths == ["/projects"]
         assert fetch is True
@@ -244,6 +245,7 @@ def test_scan_json_filtering_preserves_all_scan_totals(
         assert progress is not None
         assert stash is False
         assert detail is True
+        assert max_depth == 0
         errors.append(error)
         return repos
 
@@ -262,12 +264,13 @@ def test_scan_json_filtering_preserves_all_scan_totals(
     captured = capsys.readouterr()
     payload = json.loads(captured.out)
     assert payload["schema_version"] == 2
-    assert payload["command"] == "scan"
+    assert payload["command"] == "gitrepo"
     assert payload["options"] == {
         "group_by": group_by,
         "statuses": ["duplicate"] if duplicates_only else ["all"],
         "fetch": True,
         "stash_checked": False,
+        "max_depth": 0,
     }
     assert payload["summary"] == {
         "repository_count": 7,
@@ -917,6 +920,7 @@ def test_collect_repositories_with_progress(tmp_path: Path) -> None:
         errors: list[DirectoryScanError],
         exclude: tuple[str, ...],
         progress: Any = None,
+        max_depth: int = 0,
     ) -> Generator[str, None, None]:
         if progress is not None:
             progress.discovered(True)
@@ -1003,6 +1007,35 @@ def test_walk_directories_deduplicates_roots(tmp_path: Path) -> None:
     # sub1 只应出现一次
     assert roots.count(str(tmp_path / "sub1")) == 1
     assert str(tmp_path) in roots
+
+
+def test_walk_directories_respects_max_depth(tmp_path: Path) -> None:
+    """验证 max_depth 限制向下遍历层数，0 表示不限制。"""
+    deep = tmp_path / "a" / "b" / "c"
+    deep.mkdir(parents=True)
+
+    limited = {root for root, _, _ in walk_directories([str(tmp_path)], [], max_depth=2)}
+    unlimited = {root for root, _, _ in walk_directories([str(tmp_path)], [])}
+
+    assert str(tmp_path) in limited
+    assert str(tmp_path / "a") in limited
+    assert str(tmp_path / "a" / "b") in limited
+    assert str(deep) not in limited
+    assert str(deep) in unlimited
+
+
+def test_iter_repositories_skips_repos_beyond_max_depth(tmp_path: Path) -> None:
+    """验证 iter_repositories 在 max_depth 之外不再发现仓库。"""
+    shallow = tmp_path / "shallow"
+    shallow.mkdir()
+    (shallow / ".git").mkdir()
+    deep = tmp_path / "a" / "b" / "c" / "repo"
+    deep.mkdir(parents=True)
+    (deep / ".git").mkdir()
+
+    repos = list(iter_repositories([str(tmp_path)], [], max_depth=2))
+
+    assert repos == [str(shallow)]
 
 
 def test_iter_repositories_detects_bare_repo(tmp_path: Path) -> None:

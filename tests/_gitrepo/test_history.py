@@ -97,7 +97,7 @@ def test_cli_compares_real_clone_histories(
     for path, name in ((first, left), (second, right)):
         _local_git(path, "update-ref", "refs/heads/main", commits[name])
     (first / "新文件").write_text("工作区有修改", encoding="utf-8")
-    monkeypatch.setattr("sys.argv", ["gitrepo", "scan", "-p", str(first), str(second), "--status", "all", "--json"])
+    monkeypatch.setattr("sys.argv", ["gitrepo", "-p", str(first), str(second), "--status", "all", "--json"])
     main()
     payload = json.loads(capsys.readouterr().out)
     rows = {row["path"]: row for row in payload["repositories"]}
@@ -366,7 +366,7 @@ def test_cancelling_history_uses_cli_cleanup(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     repos = [_repo("/a", "a" * 40), _repo("/b", "b" * 40)]
-    monkeypatch.setattr("sys.argv", ["gitrepo", "scan", "-p", "/projects", "--json"])
+    monkeypatch.setattr("sys.argv", ["gitrepo", "-p", "/projects", "--json"])
     with (
         mock.patch("plum_tools._gitrepo.scanner._collect_repositories", return_value=repos),
         mock.patch("plum_tools._gitrepo.history._read_history", side_effect=KeyboardInterrupt) as history,
