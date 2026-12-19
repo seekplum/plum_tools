@@ -49,7 +49,7 @@ def test_workspace_interactive_flow_default_no_open(
         mock.patch("plum_tools._pmeta.service.confirm_open_workspace", return_value=False) as mock_confirm,
         mock.patch("plum_tools._pmeta.service._open_workspace") as mock_open,
     ):
-        exit_code = main(["workspace", "--root", str(tmp_path), "-q", "mcp"])
+        exit_code = main(["workspace", "--root", str(tmp_path), "-m", "meta", "-q", "mcp"])
 
     assert exit_code == ExitCode.SUCCESS
     mock_select.assert_called_once_with([selected], initial_query="mcp", current_name=None)
@@ -85,7 +85,7 @@ def test_workspace_interactive_open_when_confirmed_or_flag_set(
         mock.patch("plum_tools._pmeta.service.confirm_open_workspace", return_value=True),
         mock.patch("plum_tools._pmeta.service._open_workspace") as mock_open,
     ):
-        assert main(["workspace", "--root", str(tmp_path), "--editor", "cursor"]) == ExitCode.SUCCESS
+        assert main(["workspace", "--root", str(tmp_path), "-m", "meta", "--editor", "cursor"]) == ExitCode.SUCCESS
     mock_open.assert_called_once_with("cursor", wt_dir / "current.code-workspace")
 
     # 显式传 --open 时不再二次询问
@@ -99,7 +99,7 @@ def test_workspace_interactive_open_when_confirmed_or_flag_set(
         mock.patch("plum_tools._pmeta.service.confirm_open_workspace") as mock_confirm,
         mock.patch("plum_tools._pmeta.service._open_workspace") as mock_open2,
     ):
-        assert main(["workspace", "--root", str(tmp_path), "--open"]) == ExitCode.SUCCESS
+        assert main(["workspace", "--root", str(tmp_path), "-m", "meta", "--open"]) == ExitCode.SUCCESS
     mock_confirm.assert_not_called()
     mock_open2.assert_called_once()
 
@@ -119,7 +119,7 @@ def test_workspace_interactive_cancelled_returns_130(
         mock.patch("plum_tools._pmeta.service.list_worktree_sets", return_value=[selected]),
         mock.patch("plum_tools._pmeta.service.select_worktree_set", return_value=None),
     ):
-        assert main(["workspace", "--root", str(tmp_path)]) == ExitCode.CANCELLED
+        assert main(["workspace", "--root", str(tmp_path), "-m", "meta"]) == ExitCode.CANCELLED
 
 
 def test_workspace_non_tty_without_name_fails(
@@ -131,7 +131,7 @@ def test_workspace_non_tty_without_name_fails(
     monkeypatch.setattr("sys.stdin.isatty", lambda: False)
     monkeypatch.setattr("sys.stdout.isatty", lambda: False)
 
-    assert main(["workspace", "--root", str(tmp_path)]) == ExitCode.FAILURE
+    assert main(["workspace", "--root", str(tmp_path), "-m", "meta"]) == ExitCode.FAILURE
     assert "非交互式终端" in capsys.readouterr().err
 
 
@@ -185,7 +185,7 @@ def test_remove_interactive_multi_and_current_workspace_hint(
         mock.patch("plum_tools._pmeta.service.confirm_remove_worktrees", return_value=True) as mock_confirm,
         mock.patch("plum_tools._pmeta.service.remove_worktree_set", return_value={"success": True}) as mock_rm,
     ):
-        code = main(["rm", "--root", str(tmp_path)])
+        code = main(["rm", "--root", str(tmp_path), "-m", "meta"])
 
     assert code == ExitCode.SUCCESS
     mock_confirm.assert_called_once_with(["feat-a", "feat-b"], dirty_names=["feat-b"], force=False)
@@ -207,7 +207,7 @@ def test_remove_explicit_multiple_with_partial_failure(
         return {"success": True}
 
     with mock.patch("plum_tools._pmeta.service.remove_worktree_set", side_effect=fake_remove):
-        code = main(["remove", "--root", str(tmp_path), "ok-set", "bad-set", "ok-set", "--yes"])
+        code = main(["remove", "--root", str(tmp_path), "-m", "meta", "ok-set", "bad-set", "ok-set", "--yes"])
 
     assert code == ExitCode.FAILURE
     captured = capsys.readouterr()

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from enum import IntEnum, StrEnum
+from pathlib import Path
 
 from plum_tools.utils.enums import DocStrEnum
 
@@ -31,6 +32,13 @@ class HookAction(StrEnum):
     POST_CREATE = "post-create"
 
 
+class WorkspaceMode(StrEnum):
+    """pmeta workspace 的 worktree 来源模式。"""
+
+    GIT = "git"
+    META = "meta"
+
+
 class BranchAction(DocStrEnum):
     """删除 worktree 集后主仓库分支的处理结果及中文说明。"""
 
@@ -43,7 +51,26 @@ class BranchAction(DocStrEnum):
 
 META_YAML_NAME = ".meta.yaml"
 WORKSPACE_FILE_NAME = "current.code-workspace"
+# 无 .meta.yaml 的普通 Git 仓库回退模式下，workspace 文件的保存目录
+FALLBACK_WORKSPACE_DIR = Path.home() / ".cache" / "meta-worktrees"
 DEFAULT_EDITOR = "code"
+
+# worktree 内嵌套 Git 仓库扫描：最大深度与跳过的目录（隐藏目录、依赖与构建产物）
+NESTED_REPO_MAX_DEPTH = 4
+# 嵌套仓库数量超过该阈值时回退为 worktree 根目录，避免 workspace 文件包含数百个 folder
+NESTED_REPO_FOLDER_LIMIT = 30
+NESTED_REPO_SKIP_DIRS = frozenset(
+    {
+        "node_modules",
+        "vendor",
+        "dist",
+        "build",
+        "target",
+        "__pycache__",
+        ".venv",
+        "venv",
+    }
+)
 
 # 根目录默认保留在 VS Code 侧边栏展示的元文件/目录
 KEEP_ROOT_ENTRIES: tuple[str, ...] = (

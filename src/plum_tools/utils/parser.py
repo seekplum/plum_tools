@@ -134,7 +134,5 @@ def read_values_from_files(paths: t.Sequence[str]) -> list[str]:
             text = Path(path).expanduser().read_text(encoding="utf-8")
         except OSError as exc:
             raise ValueError(f"无法读取文件 {path}：{exc}") from exc
-        values.extend(
-            line for line in (row.strip() for row in text.splitlines()) if line and not line.startswith("#")
-        )
+        values.extend(line for line in (row.strip() for row in text.splitlines()) if line and not line.startswith("#"))
     return values

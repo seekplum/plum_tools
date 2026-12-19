@@ -10,7 +10,7 @@ from typing import Any
 
 import yaml
 
-from plum_tools._pmeta.constants import META_YAML_NAME
+from plum_tools._pmeta.constants import META_YAML_NAME, NESTED_REPO_MAX_DEPTH, NESTED_REPO_SKIP_DIRS
 from plum_tools.utils.cli import run_process
 
 
@@ -36,6 +36,7 @@ class WorktreeSet:
     root: str
     repos: tuple[WorktreeRepo, ...]
     ephemeral: bool = False  # noqa
+    main: bool = False  # noqa
 
     @property
     def branches(self) -> tuple[str, ...]:
@@ -224,6 +225,100 @@ def fetch_set_repo_paths(workspace_root: Path, set_name: str) -> list[str]:
     if not isinstance(repos, list):
         raise MetaError(f"worktree 集 '{set_name}' 返回结构缺少 repos 字段")
     return [str(repo["path"]) for repo in repos if isinstance(repo, dict) and repo.get("path")]
+
+
+def find_git_root(start: Path) -> Path:
+    """从 start 向上定位 Git 仓库根目录，不在仓库内时抛出 MetaError。"""
+    try:
+        result = run_process(
+            ["git", "rev-parse", "--show-toplevel"],
+            cwd=start,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+    except FileNotFoundError as exc:
+        raise MetaError("未找到 git 命令，请确认已安装 Git") from exc
+    if result.returncode != 0:
+        raise MetaError(f"目录不在 Git 仓库中: {start}")
+    return Path((result.stdout or "").strip()).resolve()
+
+
+def _git_worktree_set(path: str, branch: str, *, main: bool = False) -> WorktreeSet:
+    """将单个 git worktree 路径映射为单仓库 WorktreeSet，名称优先取分支名。"""
+    worktree_path = Path(path)
+    return WorktreeSet(
+        name=branch or worktree_path.name,
+        root=str(worktree_path.parent),
+        repos=(WorktreeRepo(alias=worktree_path.name, branch=branch, path=str(worktree_path)),),
+        main=main,
+    )
+
+
+def list_git_worktrees(repo_root: Path) -> list[WorktreeSet]:
+    """解析 `git worktree list --porcelain`，每个 worktree 映射为单仓库 WorktreeSet。"""
+    try:
+        result = run_process(
+            ["git", "worktree", "list", "--porcelain"],
+            cwd=repo_root,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+    except FileNotFoundError as exc:
+        raise MetaError("未找到 git 命令，请确认已安装 Git") from exc
+    if result.returncode != 0:
+        detail = (result.stderr or "").strip()
+        raise MetaError(f"无法列出 Git worktree{f': {detail}' if detail else ''}")
+
+    # git worktree list --porcelain 保证首个条目是主工作区
+    blocks: list[tuple[str, str]] = []
+    path = ""
+    branch = ""
+    for line in (result.stdout or "").splitlines():
+        if line.startswith("worktree "):
+            if path:
+                blocks.append((path, branch))
+            path, branch = line.removeprefix("worktree ").strip(), ""
+        elif line.startswith("branch "):
+            branch = line.removeprefix("branch ").strip().removeprefix("refs/heads/")
+    if path:
+        blocks.append((path, branch))
+    return [_git_worktree_set(path, branch, main=index == 0) for index, (path, branch) in enumerate(blocks)]
+
+
+def list_nested_git_repos(root: Path, *, max_depth: int = NESTED_REPO_MAX_DEPTH) -> list[Path]:
+    """查找 root 内部的嵌套 Git 仓库目录（含 .git 文件或目录的子目录，不含 root 本身）。
+
+    meta 托管的 worktree 集中，各仓库以独立 Git 仓库形式物化在集根目录的子路径下，
+    本函数用于把 worktree 根目录展开为其中实际存在的仓库路径。
+    """
+    root = root.resolve()
+    found: list[Path] = []
+    stack: list[tuple[Path, int]] = [(root, 0)]
+    while stack:
+        current, depth = stack.pop()
+        if depth > max_depth:
+            continue
+        try:
+            entries = list(os.scandir(current))
+        except OSError:
+            continue
+        has_git = False
+        subdirs: list[Path] = []
+        for entry in entries:
+            if entry.name == ".git":
+                has_git = True
+            if not entry.is_dir(follow_symlinks=False):
+                continue
+            if entry.name.startswith(".") or entry.name in NESTED_REPO_SKIP_DIRS:
+                continue
+            subdirs.append(Path(entry.path))
+        if has_git and current != root:
+            found.append(current)
+            continue
+        stack.extend((path, depth + 1) for path in subdirs)
+    return sorted(found)
 
 
 def remove_worktree_set(

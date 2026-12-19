@@ -11,21 +11,44 @@ from plum_tools._pmeta.constants import (
     WORKSPACE_FILE_NAME,
     Command,
     HookAction,
+    WorkspaceMode,
 )
 from plum_tools.utils.parser import get_base_parser
 
 HELP_EPILOG = """示例:
-  pmeta workspace                           # 交互式模糊搜索并切换 current.code-workspace
+  pmeta workspace                           # git 模式（默认）：交互选择当前仓库的 git worktree
+  pmeta workspace -m meta                   # meta 模式：交互选择 meta git worktree list 的集
+  pmeta workspace -m meta --fallback        # meta 模式下无集或未命中时回退到 git worktree
   pmeta workspace -q miniapp                # 带初始关键字进入交互选择
   pmeta workspace fix-miniapp-relaunch -o   # 直接切换并用 code 打开
   pmeta workspace --from-payload            # 从 post-create hook stdin payload 更新
+  pmeta workspace                           # 无 .meta.yaml 时回退列出当前 Git 仓库的 worktree，
+                                            # workspace 写入 ~/.cache/meta-worktrees
   pmeta remove                              # 交互式模糊搜索并多选删除 worktree 集（别名 rm）
+                                            # 无 .meta.yaml 时回退 git worktree remove 并清理对应分支
   pmeta rm set-a set-b --force              # 强制删除多个指定的 worktree 集，并强制删除主仓库对应分支
   pmeta rm --dry-run                        # 预览将要删除的 worktree 集与分支，不实际执行
   pmeta vscode-settings                     # 生成/更新 .vscode/settings.json
   pmeta link-env < payload.json             # 软链主 checkout 中被 git 忽略的环境文件
   pmeta hook post-create < payload.json     # 执行完整的 post-create hook（软链 + 更新 workspace）
 """
+
+
+def _add_mode_arguments(parser: argparse.ArgumentParser, *, default_mode: WorkspaceMode = WorkspaceMode.GIT) -> None:
+    """为子命令追加 --mode/--fallback：worktree 来源模式与 meta 模式下的回退开关。"""
+    parser.add_argument(
+        "--mode",
+        "-m",
+        choices=[str(item) for item in WorkspaceMode],
+        default=str(default_mode),
+        help="worktree 来源模式：git=当前目录所在仓库的 git worktree（默认）；"
+        "meta=meta git worktree list 的 worktree 集（需要 .meta.yaml）",
+    )
+    parser.add_argument(
+        "--fallback",
+        action="store_true",
+        help="meta 模式下目标不存在时回退到 git worktree（默认报错退出）",
+    )
 
 
 def _add_root_argument(parser: argparse.ArgumentParser) -> None:
@@ -76,6 +99,7 @@ def _add_workspace_arguments(parser: argparse.ArgumentParser) -> None:
         metavar="NAME",
         help=f"生成的 workspace 文件名（默认 {WORKSPACE_FILE_NAME}）",
     )
+    _add_mode_arguments(parser)
 
 
 def _add_remove_arguments(parser: argparse.ArgumentParser) -> None:
@@ -113,6 +137,7 @@ def _add_remove_arguments(parser: argparse.ArgumentParser) -> None:
         action="store_true",
         help="跳过删除前的二次确认提示",
     )
+    _add_mode_arguments(parser)
 
 
 def _add_vscode_settings_arguments(parser: argparse.ArgumentParser) -> None:
@@ -125,6 +150,7 @@ def _add_vscode_settings_arguments(parser: argparse.ArgumentParser) -> None:
         metavar="ENTRY",
         help=f"追加在侧边栏保留显示的根目录条目（默认保留: {', '.join(KEEP_ROOT_ENTRIES)}）",
     )
+    _add_mode_arguments(parser)
 
 
 def _add_link_env_arguments(parser: argparse.ArgumentParser) -> None:
@@ -138,6 +164,7 @@ def _add_link_env_arguments(parser: argparse.ArgumentParser) -> None:
         metavar="GLOB",
         help=f"追加需要软链的环境文件通配符（默认: {', '.join(DEFAULT_LINK_CANDIDATES)}）",
     )
+    _add_mode_arguments(parser, default_mode=WorkspaceMode.META)
 
 
 def _add_hook_arguments(parser: argparse.ArgumentParser) -> None:
@@ -162,6 +189,7 @@ def _add_hook_arguments(parser: argparse.ArgumentParser) -> None:
         metavar="NAME",
         help=f"生成的 workspace 文件名（默认 {WORKSPACE_FILE_NAME}）",
     )
+    _add_mode_arguments(parser, default_mode=WorkspaceMode.META)
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -222,4 +250,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
             parser.error("指定 worktree 集名称时不能同时使用 --query")
     elif args.command == Command.REMOVE and args.names and args.query:
         parser.error("指定 worktree 集名称时不能同时使用 --query")
+    if hasattr(args, "mode"):
+        args.mode = WorkspaceMode(args.mode)
+    if getattr(args, "fallback", False) and getattr(args, "mode", None) != WorkspaceMode.META:
+        parser.error("--fallback 仅在 --mode meta 时有效")
     return args

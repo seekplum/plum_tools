@@ -13,6 +13,7 @@ from plum_tools._pmeta.config import (
     MetaError,
     fetch_set_repo_paths,
     find_workspace_root,
+    list_nested_git_repos,
     list_worktree_sets,
     load_managed_paths,
     read_worktrees_dir,
@@ -193,6 +194,26 @@ def test_write_worktree_workspace_and_detect_current(tmp_path: Path) -> None:
     assert saved["folders"] == [{"path": "feat-a/team/repo1"}]
     assert saved["settings"] == {"search.exclude": {"**/.git": True}}
     assert detect_current_worktree_set(wt_dir) == "feat-a"
+
+
+def test_list_nested_git_repos_finds_nested_repos_only(tmp_path: Path) -> None:
+    wt = tmp_path / "wt"
+    wt.mkdir()
+    (wt / ".git").write_text("gitdir: /elsewhere\n", encoding="utf-8")
+    (wt / "group" / "repo-a" / ".git").parent.mkdir(parents=True)
+    (wt / "group" / "repo-a" / ".git").write_text("gitdir: /elsewhere\n", encoding="utf-8")
+    (wt / "group" / "plain-dir").mkdir(parents=True)
+    (wt / "repo-b" / ".git").mkdir(parents=True)
+    (wt / "node_modules" / "fake" / ".git").mkdir(parents=True)
+    (wt / ".hidden" / "repo-c" / ".git").mkdir(parents=True)
+
+    repos = list_nested_git_repos(wt)
+
+    assert repos == [wt / "group" / "repo-a", wt / "repo-b"]
+
+    empty = tmp_path / "plain"
+    empty.mkdir()
+    assert list_nested_git_repos(empty) == []
 
 
 def test_read_payload_repo_paths_validation() -> None:

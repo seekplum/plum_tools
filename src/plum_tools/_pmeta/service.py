@@ -3,21 +3,34 @@
 from __future__ import annotations
 
 import argparse
+import json
 import sys
 from collections.abc import Sequence
 from pathlib import Path
 
-from plum_tools._pmeta.branches import BranchResult, delete_set_branches
+from plum_tools._pmeta.branches import BranchResult, delete_repo_branch, delete_set_branches
 from plum_tools._pmeta.config import (
     MetaError,
     WorktreeSet,
     fetch_set_repo_paths,
+    find_git_root,
     find_workspace_root,
+    list_git_worktrees,
+    list_nested_git_repos,
     list_worktree_sets,
     read_worktrees_dir,
     remove_worktree_set,
 )
-from plum_tools._pmeta.constants import BranchAction, Command, ExitCode, HookAction
+from plum_tools._pmeta.constants import (
+    FALLBACK_WORKSPACE_DIR,
+    NESTED_REPO_FOLDER_LIMIT,
+    WORKSPACE_FILE_NAME,
+    BranchAction,
+    Command,
+    ExitCode,
+    HookAction,
+    WorkspaceMode,
+)
 from plum_tools._pmeta.selector import (
     confirm_open_workspace,
     confirm_remove_worktrees,
@@ -26,8 +39,11 @@ from plum_tools._pmeta.selector import (
 )
 from plum_tools._pmeta.vscode import (
     detect_current_worktree_set,
+    load_search_exclude,
     read_payload_repo_paths,
+    update_plain_vscode_settings,
     update_vscode_settings,
+    write_workspace_file,
     write_worktree_workspace,
 )
 from plum_tools._pmeta.worktree import link_worktree_env, run_post_create_hook
@@ -72,37 +88,13 @@ def _open_workspace(editor: str, workspace_file: Path) -> None:
         raise MetaError(f"未找到编辑器命令 '{editor}'，请检查 PATH 或通过 --editor 指定") from exc
 
 
-def _run_workspace(args: argparse.Namespace) -> int:
-    workspace_root = find_workspace_root(args.root)
-    interactive = not args.from_payload and not args.name
-
-    if args.from_payload:
-        _, repo_paths = read_payload_repo_paths(sys.stdin.read())
-    elif args.name:
-        worktrees_dir = read_worktrees_dir(workspace_root)
-        set_root = worktrees_dir / args.name
-        if not set_root.is_dir():
-            raise MetaError(f"worktree 集目录不存在: {set_root}")
-        repo_paths = fetch_set_repo_paths(workspace_root, args.name)
-    else:
-        if not (sys.stdin.isatty() and sys.stdout.isatty()):
-            raise MetaError("当前非交互式终端，请显式指定 worktree 集名称：pmeta workspace <name>")
-        sets = list_worktree_sets(workspace_root)
-        if not sets:
-            raise MetaError("当前工作区没有可用的 worktree 集")
-        worktrees_dir = read_worktrees_dir(workspace_root)
-        current_name = detect_current_worktree_set(worktrees_dir, filename=args.filename)
-        selected = select_worktree_set(sets, initial_query=args.query, current_name=current_name)
-        if selected is None:
-            print_styled("已取消。", AnsiStyle.WARN, file=sys.stderr)
-            return int(ExitCode.CANCELLED)
-        repo_paths = _resolve_repo_paths_for_set(workspace_root, selected)
-
-    workspace_file, folder_paths = write_worktree_workspace(
-        workspace_root,
-        repo_paths,
-        filename=args.filename,
-    )
+def _report_workspace(
+    args: argparse.Namespace,
+    workspace_file: Path,
+    folder_paths: Sequence[str],
+    interactive: bool,
+) -> None:
+    """输出 workspace 更新结果并按需用编辑器打开。"""
     emit(f"{paint('已更新', AnsiStyle.OK)} {workspace_file}")
     for folder in folder_paths:
         emit(f"  {paint('folder', AnsiStyle.DIM)}: {folder}")
@@ -114,6 +106,199 @@ def _run_workspace(args: argparse.Namespace) -> int:
     if should_open:
         _open_workspace(args.editor, workspace_file)
 
+
+def _match_plain_worktree(worktrees: Sequence[WorktreeSet], name: str) -> WorktreeSet | None:
+    """按集名、仓库别名或分支名（含最后一段）匹配普通 Git worktree。"""
+    for item in worktrees:
+        candidates = {item.name, *(repo.alias for repo in item.repos), *(repo.branch for repo in item.repos)}
+        candidates.discard("")
+        if name in candidates or any(candidate.rsplit("/", 1)[-1] == name for candidate in candidates):
+            return item
+    return None
+
+
+def _detect_plain_current(worktrees_dir: Path, filename: str, worktrees: Sequence[WorktreeSet]) -> str | None:
+    """从回退模式的 workspace 文件首个 folder 反推当前选中的 worktree 集名。"""
+    workspace_file = worktrees_dir / filename
+    if not workspace_file.is_file():
+        return None
+    try:
+        payload = json.loads(workspace_file.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return None
+    folders = payload.get("folders") if isinstance(payload, dict) else None
+    first = folders[0] if isinstance(folders, list) and folders else None
+    raw_path = first.get("path") if isinstance(first, dict) else None
+    if not isinstance(raw_path, str):
+        return None
+    target = Path(raw_path).expanduser().resolve()
+    for item in worktrees:
+        for repo in item.repos:
+            if not repo.path:
+                continue
+            repo_path = Path(repo.path).expanduser().resolve()
+            # folder 可能是 worktree 内嵌套仓库的具体路径，按祖先关系匹配所属 worktree
+            if repo_path == target or repo_path in target.parents:
+                return item.name
+    return None
+
+
+def _plain_repo_paths(item: WorktreeSet) -> list[str]:
+    return [repo.path for repo in item.repos if repo.path]
+
+
+def _resolve_plain_selection(
+    args: argparse.Namespace,
+    start: Path,
+    current_workspace_dir: Path,
+) -> tuple[Path, list[str]] | None:
+    """在普通 Git 仓库中解析 worktree 选择，返回 (repo_root, repo_paths)；交互取消返回 None。"""
+    repo_root = find_git_root(start)
+    worktrees = list_git_worktrees(repo_root)
+    if not worktrees:
+        raise MetaError(f"仓库没有可用的 worktree: {repo_root}")
+
+    if args.from_payload:
+        _, repo_paths = read_payload_repo_paths(sys.stdin.read())
+    elif args.name:
+        selected = _match_plain_worktree(worktrees, args.name)
+        if selected is None:
+            available = ", ".join(item.name for item in worktrees)
+            raise MetaError(f"未找到 worktree '{args.name}'，可选: {available}")
+        repo_paths = _plain_repo_paths(selected)
+    else:
+        if not (sys.stdin.isatty() and sys.stdout.isatty()):
+            raise MetaError("当前非交互式终端，请显式指定 worktree 名称或分支：pmeta workspace <name>")
+        current_name = _detect_plain_current(current_workspace_dir, args.filename, worktrees)
+        selected = select_worktree_set(worktrees, initial_query=args.query, current_name=current_name)
+        if selected is None:
+            print_styled("已取消。", AnsiStyle.WARN, file=sys.stderr)
+            return None
+        repo_paths = _plain_repo_paths(selected)
+
+    if not repo_paths:
+        raise MetaError("worktree 内没有可用仓库路径")
+    return repo_root, repo_paths
+
+
+def _absolute_folder_paths(repo_paths: Sequence[str]) -> list[str]:
+    return [str(Path(path).expanduser().resolve()) for path in repo_paths]
+
+
+def _workspace_folder_paths(repo_paths: Sequence[str]) -> list[str]:
+    """worktree 内存在适量嵌套 Git 仓库时展开为具体仓库路径，否则使用 worktree 根目录。"""
+    folders: list[str] = []
+    for raw in repo_paths:
+        path = Path(raw).expanduser()
+        nested = list_nested_git_repos(path)
+        if 0 < len(nested) <= NESTED_REPO_FOLDER_LIMIT:
+            folders.extend(str(item) for item in nested)
+        else:
+            folders.append(str(path))
+    return _absolute_folder_paths(folders)
+
+
+def _run_plain_workspace(args: argparse.Namespace, start: Path) -> int:
+    """无 .meta.yaml 时回退为普通 Git 仓库：按 git worktree 切换并写入用户缓存目录。"""
+    interactive = not args.from_payload and not args.name
+    resolved = _resolve_plain_selection(args, start, FALLBACK_WORKSPACE_DIR)
+    if resolved is None:
+        return int(ExitCode.CANCELLED)
+    repo_root, repo_paths = resolved
+
+    folder_paths = _workspace_folder_paths(repo_paths)
+    search_exclude = load_search_exclude(repo_root)
+    workspace_file = write_workspace_file(
+        FALLBACK_WORKSPACE_DIR,
+        folder_paths,
+        filename=args.filename,
+        search_exclude=search_exclude or None,
+    )
+    _report_workspace(args, workspace_file, folder_paths, interactive)
+    return int(ExitCode.SUCCESS)
+
+
+def _run_git_mode_workspace(
+    args: argparse.Namespace,
+    workspace_root: Path,
+    start: Path,
+) -> int:
+    """git 模式：当前目录所在仓库的 git worktree，workspace 写入 worktrees_dir。"""
+    interactive = not args.from_payload and not args.name
+    worktrees_dir = read_worktrees_dir(workspace_root)
+    resolved = _resolve_plain_selection(args, start, worktrees_dir)
+    if resolved is None:
+        return int(ExitCode.CANCELLED)
+    repo_root, repo_paths = resolved
+
+    folder_paths = _workspace_folder_paths(repo_paths)
+    search_exclude = load_search_exclude(repo_root)
+    workspace_file = write_workspace_file(
+        worktrees_dir,
+        folder_paths,
+        filename=args.filename,
+        search_exclude=search_exclude or None,
+    )
+    _report_workspace(args, workspace_file, folder_paths, interactive)
+    return int(ExitCode.SUCCESS)
+
+
+def _resolve_meta_workspace(
+    args: argparse.Namespace,
+    workspace_root: Path,
+    start: Path,
+) -> list[str] | int:
+    """meta 模式：按名称或交互选择 worktree 集，返回 repo 路径列表；取消/回退时返回退出码。"""
+    worktrees_dir = read_worktrees_dir(workspace_root)
+    if args.name:
+        set_root = worktrees_dir / args.name
+        if set_root.is_dir():
+            return fetch_set_repo_paths(workspace_root, args.name)
+        if args.fallback:
+            return _run_git_mode_workspace(args, workspace_root, start)
+        raise MetaError(f"worktree 集目录不存在: {set_root}")
+
+    if not (sys.stdin.isatty() and sys.stdout.isatty()):
+        raise MetaError("当前非交互式终端，请显式指定 worktree 集或 worktree 名称：pmeta workspace <name>")
+    sets = list_worktree_sets(workspace_root)
+    if sets:
+        current_name = detect_current_worktree_set(worktrees_dir, filename=args.filename)
+        selected = select_worktree_set(sets, initial_query=args.query, current_name=current_name)
+        if selected is None:
+            print_styled("已取消。", AnsiStyle.WARN, file=sys.stderr)
+            return int(ExitCode.CANCELLED)
+        return _resolve_repo_paths_for_set(workspace_root, selected)
+    if args.fallback:
+        return _run_git_mode_workspace(args, workspace_root, start)
+    raise MetaError("当前工作区没有可用的 worktree 集")
+
+
+def _run_workspace(args: argparse.Namespace) -> int:
+    start = Path(args.root).expanduser() if args.root else Path.cwd()
+    try:
+        workspace_root = find_workspace_root(args.root)
+    except MetaError:
+        if args.mode == WorkspaceMode.META:
+            raise
+        return _run_plain_workspace(args, start)
+    interactive = not args.from_payload and not args.name
+
+    if args.from_payload:
+        _, repo_paths = read_payload_repo_paths(sys.stdin.read())
+    elif args.mode == WorkspaceMode.GIT:
+        return _run_git_mode_workspace(args, workspace_root, start)
+    else:
+        resolved = _resolve_meta_workspace(args, workspace_root, start)
+        if isinstance(resolved, int):
+            return resolved
+        repo_paths = resolved
+
+    workspace_file, folder_paths = write_worktree_workspace(
+        workspace_root,
+        repo_paths,
+        filename=args.filename,
+    )
+    _report_workspace(args, workspace_file, folder_paths, interactive)
     return int(ExitCode.SUCCESS)
 
 
@@ -199,21 +384,186 @@ def _remove_single_set(
     return None
 
 
-def _run_remove(args: argparse.Namespace) -> int:
-    workspace_root = find_workspace_root(args.root)
-    current_name: str | None = None
-    try:
-        current_name = detect_current_worktree_set(read_worktrees_dir(workspace_root))
-    except MetaError:
-        current_name = None
+def _remove_plain_worktree(repo_root: Path, item: WorktreeSet, *, force: bool, dry_run: bool) -> str | None:
+    """删除普通 Git 仓库的单个 worktree 并清理其分支，成功返回 None，失败返回原因。"""
+    paths = _plain_repo_paths(item)
+    if not paths:
+        return "worktree 内没有可用仓库路径"
+    wt_path = Path(paths[0])
 
-    sets = _load_sets(workspace_root)
-    sets_by_name = {item.name: item for item in sets}
-    resolved = _resolve_remove_targets(args, current_name, sets)
+    if not dry_run:
+        git_args = ["worktree", "remove"]
+        if force:
+            git_args.append("--force")
+        git_args.append(str(wt_path))
+        result = run_process(
+            ["git", *git_args],
+            cwd=repo_root,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if result.returncode != 0:
+            detail = (result.stderr or result.stdout or "").strip()
+            return detail or f"git 退出码 {result.returncode}"
+
+    action_label = "[dry-run] 预览删除" if dry_run else "已删除"
+    action_style = AnsiStyle.WARN if dry_run else AnsiStyle.OK
+    emit(f"{paint(action_label, action_style)}: {paint(item.name, AnsiStyle.PATH)}")
+
+    branch_results = [
+        delete_repo_branch(
+            repo_root,
+            repo.branch,
+            alias=repo.alias or wt_path.name,
+            force=force,
+            dry_run=dry_run,
+            exclude_root=wt_path if dry_run else None,
+        )
+        for repo in item.repos
+        if repo.branch and repo.branch != "HEAD"
+    ]
+    _report_branch_results(branch_results)
+    return None
+
+
+def _delete_git_worktrees(  # pylint: disable=too-many-arguments,too-many-locals
+    repo_root: Path,
+    worktrees: Sequence[WorktreeSet],
+    target_names: Sequence[str],
+    dirty_names: Sequence[str],
+    *,
+    current_name: str | None,
+    force: bool,
+    dry_run: bool,
+    yes: bool,
+) -> int:
+    """按名称匹配并删除普通 Git 仓库的 worktree，随后清理主仓库对应分支。"""
+    targets: list[WorktreeSet] = []
+    unknown: list[str] = []
+    for name in target_names:
+        item = _match_plain_worktree(worktrees, name)
+        if item is None:
+            unknown.append(name)
+        else:
+            targets.append(item)
+    if unknown:
+        available = ", ".join(item.name for item in worktrees)
+        raise MetaError(f"未找到 worktree: {', '.join(unknown)}，可选: {available}")
+
+    canonical_names = [item.name for item in targets]
+    dirty_names = [name for name in dirty_names if name in canonical_names]
+    if (
+        not dry_run
+        and not yes
+        and not confirm_remove_worktrees(
+            canonical_names,
+            dirty_names=dirty_names,
+            force=force,
+        )
+    ):
+        print_styled("已取消。", AnsiStyle.WARN, file=sys.stderr)
+        return int(ExitCode.CANCELLED)
+
+    succeeded: list[str] = []
+    failed: list[tuple[str, str]] = []
+    for item in targets:
+        error = _remove_plain_worktree(repo_root, item, force=force, dry_run=dry_run)
+        if error is None:
+            succeeded.append(item.name)
+        else:
+            failed.append((item.name, error))
+            print_styled(f"删除失败 {item.name}: {error}", AnsiStyle.ERROR, file=sys.stderr)
+
+    summary = f"汇总: 成功 {len(succeeded)} 个，失败 {len(failed)} 个。"
+    print_styled(summary, AnsiStyle.ERROR if failed else AnsiStyle.OK)
+    if not dry_run and current_name and current_name in succeeded:
+        print_styled(
+            f"提示: current.code-workspace 原指向的 '{current_name}' 已删除，可运行 pmeta workspace 切换到其他 worktree。",
+            AnsiStyle.WARN,
+        )
+    return int(ExitCode.FAILURE if failed else ExitCode.SUCCESS)
+
+
+def _run_plain_remove(
+    args: argparse.Namespace,
+    start: Path,
+    current_workspace_dir: Path = FALLBACK_WORKSPACE_DIR,
+) -> int:  # pylint: disable=too-many-locals
+    """git 模式：按 git worktree 删除并清理对应分支。"""
+    repo_root = find_git_root(start)
+    # 主工作区（通常是 master/main checkout）不可通过 worktree remove 删除，直接排除
+    worktrees = [item for item in list_git_worktrees(repo_root) if not item.main]
+    if not worktrees:
+        raise MetaError(f"仓库没有可删除的 worktree（主工作区不可删除）: {repo_root}")
+
+    current_name = _detect_plain_current(current_workspace_dir, WORKSPACE_FILE_NAME, worktrees)
+    resolved = _resolve_remove_targets(args, current_name, worktrees)
     if resolved is None:
         return int(ExitCode.CANCELLED)
     target_names, dirty_names = resolved
+    return _delete_git_worktrees(
+        repo_root,
+        worktrees,
+        target_names,
+        dirty_names,
+        current_name=current_name,
+        force=bool(args.force),
+        dry_run=bool(args.dry_run),
+        yes=bool(args.yes),
+    )
 
+
+def _remove_git_names_fallback(
+    args: argparse.Namespace,
+    start: Path,
+    names: Sequence[str],
+    current_workspace_dir: Path,
+) -> int:
+    """meta 模式 --fallback：将未命中 meta 集的名称按 git worktree 删除。"""
+    repo_root = find_git_root(start)
+    worktrees = [item for item in list_git_worktrees(repo_root) if not item.main]
+    if not worktrees:
+        raise MetaError(f"仓库没有可删除的 worktree（主工作区不可删除）: {repo_root}")
+    current_name = _detect_plain_current(current_workspace_dir, WORKSPACE_FILE_NAME, worktrees)
+    return _delete_git_worktrees(
+        repo_root,
+        worktrees,
+        names,
+        [],
+        current_name=current_name,
+        force=bool(args.force),
+        dry_run=bool(args.dry_run),
+        yes=bool(args.yes),
+    )
+
+
+def _git_mode_current_dir(args: argparse.Namespace) -> Path:
+    """git 模式下 current.code-workspace 探测目录：有 .meta.yaml 用 worktrees_dir，否则用用户缓存目录。"""
+    try:
+        return read_worktrees_dir(find_workspace_root(args.root))
+    except MetaError:
+        return FALLBACK_WORKSPACE_DIR
+
+
+def _detect_meta_remove_context(workspace_root: Path) -> tuple[Path | None, str | None]:
+    """读取 worktrees_dir 并从 current.code-workspace 反推当前集名；失败时目录置 None。"""
+    try:
+        worktrees_dir = read_worktrees_dir(workspace_root)
+        return worktrees_dir, detect_current_worktree_set(worktrees_dir)
+    except MetaError:
+        return None, None
+
+
+def _remove_meta_sets(
+    args: argparse.Namespace,
+    workspace_root: Path,
+    target_names: Sequence[str],
+    dirty_names: Sequence[str],
+    current_name: str | None,
+    sets_by_name: dict[str, WorktreeSet],
+) -> int:
+    """删除 meta worktree 集并清理主仓库分支，返回退出码（130 表示用户取消）。"""
     if (
         not args.dry_run
         and not args.yes
@@ -252,12 +602,68 @@ def _run_remove(args: argparse.Namespace) -> int:
     return int(ExitCode.FAILURE if failed else ExitCode.SUCCESS)
 
 
-def _run_vscode_settings(args: argparse.Namespace) -> int:
+def _run_remove(args: argparse.Namespace) -> int:
+    start = Path(args.root).expanduser() if args.root else Path.cwd()
+    if args.mode == WorkspaceMode.GIT:
+        return _run_plain_remove(args, start, _git_mode_current_dir(args))
     workspace_root = find_workspace_root(args.root)
-    settings_path, managed_count, kept_count, excluded_count = update_vscode_settings(
-        workspace_root,
-        extra_keep=args.keep,
-    )
+    worktrees_dir, current_name = _detect_meta_remove_context(workspace_root)
+
+    sets = _load_sets(workspace_root)
+    if args.fallback and not args.names and not sets:
+        return _run_plain_remove(args, start, worktrees_dir or FALLBACK_WORKSPACE_DIR)
+    sets_by_name = {item.name: item for item in sets}
+    resolved = _resolve_remove_targets(args, current_name, sets)
+    if resolved is None:
+        return int(ExitCode.CANCELLED)
+    target_names, dirty_names = resolved
+
+    git_names: list[str] = []
+    if args.fallback and worktrees_dir is not None:
+        git_names = [name for name in target_names if not (worktrees_dir / name).is_dir()]
+        if git_names:
+            target_names = [name for name in target_names if (worktrees_dir / name).is_dir()]
+            dirty_names = [name for name in dirty_names if name in target_names]
+
+    exit_code = int(ExitCode.SUCCESS)
+    if target_names:
+        meta_code = _remove_meta_sets(
+            args,
+            workspace_root,
+            target_names,
+            dirty_names,
+            current_name,
+            sets_by_name,
+        )
+        if meta_code == ExitCode.CANCELLED:
+            return meta_code
+        exit_code = meta_code
+
+    if git_names:
+        git_code = _remove_git_names_fallback(args, start, git_names, worktrees_dir or FALLBACK_WORKSPACE_DIR)
+        if git_code != ExitCode.SUCCESS:
+            exit_code = int(ExitCode.FAILURE)
+    return exit_code
+
+
+def _run_vscode_settings(args: argparse.Namespace) -> int:
+    start = Path(args.root).expanduser() if args.root else Path.cwd()
+    if args.mode == WorkspaceMode.GIT:
+        settings_path = update_plain_vscode_settings(find_git_root(start))
+        emit(f"{paint('Updated', AnsiStyle.OK)} {paint(settings_path, AnsiStyle.PATH)}")
+        return int(ExitCode.SUCCESS)
+    workspace_root = find_workspace_root(args.root)
+    try:
+        settings_path, managed_count, kept_count, excluded_count = update_vscode_settings(
+            workspace_root,
+            extra_keep=args.keep,
+        )
+    except MetaError:
+        if not args.fallback:
+            raise
+        settings_path = update_plain_vscode_settings(find_git_root(start))
+        emit(f"{paint('Updated', AnsiStyle.OK)} {paint(settings_path, AnsiStyle.PATH)}")
+        return int(ExitCode.SUCCESS)
     emit(
         f"{paint('Updated', AnsiStyle.OK)} {paint(settings_path, AnsiStyle.PATH)}: "
         f"kept {managed_count} managed repos + {kept_count} root entries, "
@@ -266,8 +672,16 @@ def _run_vscode_settings(args: argparse.Namespace) -> int:
     return int(ExitCode.SUCCESS)
 
 
+def _resolve_workspace_root_by_mode(args: argparse.Namespace) -> Path:
+    """按 --mode 解析工作区根：git 模式定位 Git 仓库根，meta 模式要求 .meta.yaml。"""
+    start = Path(args.root).expanduser() if args.root else Path.cwd()
+    if args.mode == WorkspaceMode.GIT:
+        return find_git_root(start)
+    return find_workspace_root(args.root)
+
+
 def _run_link_env(args: argparse.Namespace) -> int:
-    workspace_root = find_workspace_root(args.root)
+    workspace_root = _resolve_workspace_root_by_mode(args)
     return link_worktree_env(
         workspace_root,
         sys.stdin.read(),
@@ -276,7 +690,7 @@ def _run_link_env(args: argparse.Namespace) -> int:
 
 
 def _run_hook(args: argparse.Namespace) -> int:
-    workspace_root = find_workspace_root(args.root)
+    workspace_root = _resolve_workspace_root_by_mode(args)
     if args.action == HookAction.POST_CREATE:
         return run_post_create_hook(
             workspace_root,

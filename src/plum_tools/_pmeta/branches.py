@@ -86,6 +86,33 @@ def _failure_reason(result: subprocess.CompletedProcess[str], force: bool) -> st
     return message
 
 
+def delete_repo_branch(
+    repo: Path,
+    branch: str,
+    *,
+    alias: str = "",
+    force: bool = False,
+    dry_run: bool = False,
+    exclude_root: Path | None = None,
+) -> BranchResult:
+    """删除单个仓库的本地分支，供 worktree 集与普通 Git 仓库回退模式共用。
+
+    默认使用 `git branch -d`，仅在分支已合并时删除；force 为真时改用 `-D` 丢弃未合并提交。
+    分支不存在、或仍被某个 worktree checkout（exclude_root 内的除外）时跳过并返回原因。
+    """
+    if not _branch_exists(repo, branch):
+        return BranchResult(alias, branch, BranchAction.ABSENT)
+    if branch in _checked_out_branches(repo, exclude_root=exclude_root):
+        return BranchResult(alias, branch, BranchAction.SKIPPED, "该分支仍被某个 worktree checkout")
+    if dry_run:
+        return BranchResult(alias, branch, BranchAction.PREVIEW)
+
+    result = _run_git(repo, ["branch", "-D" if force else "-d", branch])
+    if result.returncode == 0:
+        return BranchResult(alias, branch, BranchAction.DELETED)
+    return BranchResult(alias, branch, BranchAction.FAILED, _failure_reason(result, force))
+
+
 def delete_set_branches(
     workspace_root: Path,
     worktree_set: WorktreeSet,
@@ -110,19 +137,9 @@ def delete_set_branches(
         if primary is None:
             results.append(BranchResult(repo.alias, branch, BranchAction.SKIPPED, "主工作区未找到对应仓库"))
             continue
-        if not _branch_exists(primary, branch):
-            results.append(BranchResult(repo.alias, branch, BranchAction.ABSENT))
-            continue
-        if branch in _checked_out_branches(primary, exclude_root=exclude_root):
-            results.append(BranchResult(repo.alias, branch, BranchAction.SKIPPED, "该分支仍被某个 worktree checkout"))
-            continue
-        if dry_run:
-            results.append(BranchResult(repo.alias, branch, BranchAction.PREVIEW))
-            continue
-
-        result = _run_git(primary, ["branch", "-D" if force else "-d", branch])
-        if result.returncode == 0:
-            results.append(BranchResult(repo.alias, branch, BranchAction.DELETED))
-        else:
-            results.append(BranchResult(repo.alias, branch, BranchAction.FAILED, _failure_reason(result, force)))
+        results.append(
+            delete_repo_branch(
+                primary, branch, alias=repo.alias, force=force, dry_run=dry_run, exclude_root=exclude_root
+            )
+        )
     return results

@@ -50,6 +50,27 @@ def build_files_exclude(
     return excludes
 
 
+def _load_settings_dict(settings_path: Path) -> dict[str, object]:
+    """读取已有 settings.json，缺失时返回空字典，格式非法时报错。"""
+    if not settings_path.is_file():
+        return {}
+    try:
+        loaded = json.loads(settings_path.read_text(encoding="utf-8"))
+    except json.JSONDecodeError as exc:
+        raise MetaError(f"现有 {settings_path} 不是合法 JSON: {exc}") from exc
+    if not isinstance(loaded, dict):
+        raise MetaError(f"现有 {settings_path} 顶层必须是 JSON 对象")
+    return loaded
+
+
+def _write_settings(settings_path: Path, settings: dict[str, object]) -> None:
+    settings_path.parent.mkdir(parents=True, exist_ok=True)
+    settings_path.write_text(
+        json.dumps(settings, indent=2, ensure_ascii=False) + "\n",
+        encoding="utf-8",
+    )
+
+
 def update_vscode_settings(
     workspace_root: Path,
     *,
@@ -64,26 +85,24 @@ def update_vscode_settings(
     files_exclude = build_files_exclude(workspace_root, managed_paths, keep_root_entries=keep_entries)
 
     vscode_settings = workspace_root / ".vscode" / "settings.json"
-    existing: dict[str, object] = {}
-    if vscode_settings.is_file():
-        try:
-            loaded = json.loads(vscode_settings.read_text(encoding="utf-8"))
-        except json.JSONDecodeError as exc:
-            raise MetaError(f"现有 {vscode_settings} 不是合法 JSON: {exc}") from exc
-        if not isinstance(loaded, dict):
-            raise MetaError(f"现有 {vscode_settings} 顶层必须是 JSON 对象")
-        existing = loaded
+    existing = _load_settings_dict(vscode_settings)
 
     existing["files.exclude"] = files_exclude
     existing["search.useIgnoreFiles"] = False
     existing["search.exclude"] = dict(DEFAULT_SEARCH_EXCLUDE)
 
-    vscode_settings.parent.mkdir(parents=True, exist_ok=True)
-    vscode_settings.write_text(
-        json.dumps(existing, indent=2, ensure_ascii=False) + "\n",
-        encoding="utf-8",
-    )
+    _write_settings(vscode_settings, existing)
     return vscode_settings, len(managed_paths), len(keep_entries), len(files_exclude)
+
+
+def update_plain_vscode_settings(repo_root: Path) -> Path:
+    """普通 Git 仓库（无 .meta.yaml）写入 .vscode/settings.json，仅管理 search 相关配置。"""
+    settings_path = repo_root / ".vscode" / "settings.json"
+    existing = _load_settings_dict(settings_path)
+    existing["search.useIgnoreFiles"] = False
+    existing["search.exclude"] = dict(DEFAULT_SEARCH_EXCLUDE)
+    _write_settings(settings_path, existing)
+    return settings_path
 
 
 def load_search_exclude(workspace_root: Path) -> dict[str, bool]:
@@ -155,6 +174,28 @@ def read_payload_repo_paths(raw_payload: str) -> tuple[str, list[str]]:
     return set_name, repo_paths
 
 
+def write_workspace_file(
+    directory: Path,
+    folder_paths: Sequence[str],
+    *,
+    filename: str = WORKSPACE_FILE_NAME,
+    search_exclude: dict[str, bool] | None = None,
+) -> Path:
+    """生成并覆写 <directory>/<filename>，返回 workspace 文件路径。"""
+    directory.mkdir(parents=True, exist_ok=True)
+    workspace: dict[str, object] = {
+        "folders": [{"path": folder_path} for folder_path in folder_paths],
+    }
+    if search_exclude:
+        workspace["settings"] = {"search.exclude": search_exclude}
+    workspace_file = directory / filename
+    workspace_file.write_text(
+        json.dumps(workspace, indent=2, ensure_ascii=False) + "\n",
+        encoding="utf-8",
+    )
+    return workspace_file
+
+
 def write_worktree_workspace(
     workspace_root: Path,
     repo_paths: Sequence[str],
@@ -166,19 +207,12 @@ def write_worktree_workspace(
         raise MetaError("worktree 集内没有仓库")
 
     worktrees_dir = read_worktrees_dir(workspace_root)
-    worktrees_dir.mkdir(parents=True, exist_ok=True)
-
     folder_paths = [Path(os.path.relpath(repo_path, worktrees_dir)).as_posix() for repo_path in repo_paths]
-    workspace: dict[str, object] = {
-        "folders": [{"path": rel_path} for rel_path in folder_paths],
-    }
     search_exclude = load_search_exclude(workspace_root)
-    if search_exclude:
-        workspace["settings"] = {"search.exclude": search_exclude}
-
-    workspace_file = worktrees_dir / filename
-    workspace_file.write_text(
-        json.dumps(workspace, indent=2, ensure_ascii=False) + "\n",
-        encoding="utf-8",
+    workspace_file = write_workspace_file(
+        worktrees_dir,
+        folder_paths,
+        filename=filename,
+        search_exclude=search_exclude or None,
     )
     return workspace_file, folder_paths
