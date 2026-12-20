@@ -15,6 +15,7 @@ from unittest import mock
 import pytest
 
 from plum_tools.cli.pping import main, ping, run
+from plum_tools.utils.exceptions import RunCmdError
 from tests.common import MockPool
 
 
@@ -26,7 +27,8 @@ def test_ping() -> None:
 
 
 def test_ping_with_cmd_error() -> None:
-    ip = ping("1.1.1.999")
+    with mock.patch("plum_tools.cli.pping.run_cmd", side_effect=RunCmdError("ping", "", "fail")):
+        ip = ping("1.1.1.999")
     assert ip is None
 
 

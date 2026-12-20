@@ -191,12 +191,12 @@ class SyncFiles:  # pylint: disable=too-many-instance-attributes
         pv = ""
 
         if self._is_download:
-            src = (
-                process_paths(self._dest, is_local=True)
-                if self._is_localhost
-                else process_remote_paths(self._dest, self.user_prefix, pv)
-            )
             dest_list = self._src if isinstance(self._src, list) else [self._src]
+            src_list = self._dest if isinstance(self._dest, list) else [self._dest]
+            if self._is_localhost:
+                src = process_paths(src_list, is_local=True)
+            else:
+                src = process_remote_paths(src_list, self.user_prefix, pv, local_paths=dest_list)
             for dest_item in dest_list:
                 dest = process_paths(dest_item)
                 self._src, self._dest = src, dest

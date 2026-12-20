@@ -40,7 +40,17 @@ def process_paths(paths: str | list[str], is_local: bool = False) -> str:
     return " ".join([process_path(path, is_local=is_local) for path in paths])
 
 
-def process_remote_paths(paths: str | list[str], user_prefix: str, pv: str) -> str:
+def process_remote_paths(
+    paths: str | list[str], user_prefix: str, pv: str, local_paths: list[str] | None = None
+) -> str:
+    """拼接远端路径；下载时按对应本地路径推断远端目录，目录补 / 以复制目录内容。"""
     if isinstance(paths, str):
         paths = [paths]
-    return " ".join([f"{user_prefix}{path}{pv}" for path in paths])
+    local_paths = local_paths or []
+    items = []
+    for index, path in enumerate(paths):
+        local = local_paths[index] if index < len(local_paths) else (local_paths[-1] if local_paths else "")
+        if local and not path.endswith("/") and os.path.isdir(os.path.expanduser(local)):
+            path += "/"
+        items.append(f"{user_prefix}{path}{pv}")
+    return " ".join(items)
