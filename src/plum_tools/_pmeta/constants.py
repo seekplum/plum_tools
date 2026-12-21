@@ -33,10 +33,11 @@ class HookAction(StrEnum):
 
 
 class WorkspaceMode(StrEnum):
-    """pmeta workspace 的 worktree 来源模式。"""
+    """pmeta 的 worktree 来源模式。"""
 
-    GIT = "git"
+    AUTO = "auto"
     META = "meta"
+    GIT = "git"
 
 
 class BranchAction(DocStrEnum):

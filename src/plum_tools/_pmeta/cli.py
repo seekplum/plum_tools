@@ -16,38 +16,40 @@ from plum_tools._pmeta.constants import (
 from plum_tools.utils.parser import get_base_parser
 
 HELP_EPILOG = """示例:
-  pmeta workspace                           # git 模式（默认）：交互选择当前仓库的 git worktree
-  pmeta workspace -m meta                   # meta 模式：交互选择 meta git worktree list 的集
-  pmeta workspace -m meta --fallback        # meta 模式下无集或未命中时回退到 git worktree
+  pmeta workspace                           # auto 模式（默认）：优先 meta worktree 集，无集/无 .meta.yaml 时回退 git worktree
+  pmeta workspace -m meta                   # meta 模式：仅选择 meta git worktree list 的集
+  pmeta workspace -m git                    # git 模式：仅选择当前仓库的原生 git worktree
   pmeta workspace -q miniapp                # 带初始关键字进入交互选择
   pmeta workspace fix-miniapp-relaunch -o   # 直接切换并用 code 打开
   pmeta workspace --from-payload            # 从 post-create hook stdin payload 更新
-  pmeta workspace                           # 无 .meta.yaml 时回退列出当前 Git 仓库的 worktree，
-                                            # workspace 写入 ~/.cache/meta-worktrees
-  pmeta remove                              # 交互式模糊搜索并多选删除 worktree 集（别名 rm）
-                                            # 无 .meta.yaml 时回退 git worktree remove 并清理对应分支
+  pmeta remove                              # 交互式模糊搜索并多选删除 worktree（别名 rm）
+                                            # 默认优先 meta worktree 集，无集/无 .meta.yaml 时回退 git worktree
   pmeta rm set-a set-b --force              # 强制删除多个指定的 worktree 集，并强制删除主仓库对应分支
   pmeta rm --dry-run                        # 预览将要删除的 worktree 集与分支，不实际执行
-  pmeta vscode-settings                     # 生成/更新 .vscode/settings.json
+  pmeta vscode-settings                     # 生成/更新 .vscode/settings.json（有 .meta.yaml 走 meta，否则走单仓）
   pmeta link-env < payload.json             # 软链主 checkout 中被 git 忽略的环境文件
   pmeta hook post-create < payload.json     # 执行完整的 post-create hook（软链 + 更新 workspace）
 """
 
 
-def _add_mode_arguments(parser: argparse.ArgumentParser, *, default_mode: WorkspaceMode = WorkspaceMode.GIT) -> None:
+def _add_mode_arguments(parser: argparse.ArgumentParser, *, default_mode: WorkspaceMode = WorkspaceMode.AUTO) -> None:
     """为子命令追加 --mode/--fallback：worktree 来源模式与 meta 模式下的回退开关。"""
     parser.add_argument(
         "--mode",
         "-m",
         choices=[str(item) for item in WorkspaceMode],
         default=str(default_mode),
-        help="worktree 来源模式：git=当前目录所在仓库的 git worktree（默认）；"
-        "meta=meta git worktree list 的 worktree 集（需要 .meta.yaml）",
+        help=(
+            f"worktree 来源模式（默认 {default_mode}）："
+            "auto=优先 meta worktree 集，不存在时回退 git worktree；"
+            "meta=仅使用 meta git worktree list 的集（需要 .meta.yaml）；"
+            "git=仅使用当前目录所在仓库的 git worktree"
+        ),
     )
     parser.add_argument(
         "--fallback",
         action="store_true",
-        help="meta 模式下目标不存在时回退到 git worktree（默认报错退出）",
+        help="meta 模式下目标不存在时回退到 git worktree（默认报错退出；auto 模式已自动回退）",
     )
 
 

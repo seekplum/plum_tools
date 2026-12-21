@@ -243,24 +243,46 @@ def _run_git_mode_workspace(
     return int(ExitCode.SUCCESS)
 
 
+def _allow_git_fallback(args: argparse.Namespace) -> bool:
+    """auto 模式或显式开启 --fallback 的 meta 模式允许在目标不存在时回退到 git worktree。"""
+    return args.mode == WorkspaceMode.AUTO or bool(args.fallback)
+
+
+def _load_workspace_sets(workspace_root: Path, *, allow_fallback: bool) -> list[WorktreeSet]:
+    """查询 meta worktree 集；允许回退时将 meta CLI 异常视为空集以交由 git 模式处理。"""
+    try:
+        return list_worktree_sets(workspace_root)
+    except MetaError:
+        if allow_fallback:
+            return []
+        raise
+
+
 def _resolve_meta_workspace(
     args: argparse.Namespace,
     workspace_root: Path,
     start: Path,
 ) -> list[str] | int:
-    """meta 模式：按名称或交互选择 worktree 集，返回 repo 路径列表；取消/回退时返回退出码。"""
-    worktrees_dir = read_worktrees_dir(workspace_root)
+    """meta/auto 模式：按名称或交互选择 worktree 集，返回 repo 路径列表；取消/回退时返回退出码。"""
+    allow_fallback = _allow_git_fallback(args)
+    try:
+        worktrees_dir = read_worktrees_dir(workspace_root)
+    except MetaError:
+        if allow_fallback:
+            return _run_plain_workspace(args, start)
+        raise
+
     if args.name:
         set_root = worktrees_dir / args.name
         if set_root.is_dir():
             return fetch_set_repo_paths(workspace_root, args.name)
-        if args.fallback:
+        if allow_fallback:
             return _run_git_mode_workspace(args, workspace_root, start)
         raise MetaError(f"worktree 集目录不存在: {set_root}")
 
     if not (sys.stdin.isatty() and sys.stdout.isatty()):
         raise MetaError("当前非交互式终端，请显式指定 worktree 集或 worktree 名称：pmeta workspace <name>")
-    sets = list_worktree_sets(workspace_root)
+    sets = _load_workspace_sets(workspace_root, allow_fallback=allow_fallback)
     if sets:
         current_name = detect_current_worktree_set(worktrees_dir, filename=args.filename)
         selected = select_worktree_set(sets, initial_query=args.query, current_name=current_name)
@@ -268,7 +290,7 @@ def _resolve_meta_workspace(
             print_styled("已取消。", AnsiStyle.WARN, file=sys.stderr)
             return int(ExitCode.CANCELLED)
         return _resolve_repo_paths_for_set(workspace_root, selected)
-    if args.fallback:
+    if allow_fallback:
         return _run_git_mode_workspace(args, workspace_root, start)
     raise MetaError("当前工作区没有可用的 worktree 集")
 
@@ -278,7 +300,7 @@ def _run_workspace(args: argparse.Namespace) -> int:
     try:
         workspace_root = find_workspace_root(args.root)
     except MetaError:
-        if args.mode == WorkspaceMode.META:
+        if args.mode == WorkspaceMode.META and not args.fallback:
             raise
         return _run_plain_workspace(args, start)
     interactive = not args.from_payload and not args.name
@@ -353,11 +375,24 @@ def _report_branch_results(results: list[BranchResult]) -> None:
         )
 
 
+def _cleanup_stale_set_metadata(worktrees_dir: Path | None, name: str) -> None:
+    """meta 删除成功后，若集目录已移除但 .meta-sets/<name>.json 仍残留，则清理该元数据文件。"""
+    if worktrees_dir is None or (worktrees_dir / name).exists():
+        return
+    meta_file = worktrees_dir / ".meta-sets" / f"{name}.json"
+    if meta_file.is_file():
+        try:
+            meta_file.unlink()
+        except OSError:
+            pass
+
+
 def _remove_single_set(
     workspace_root: Path,
     name: str,
     worktree_set: WorktreeSet | None,
     *,
+    worktrees_dir: Path | None = None,
     force: bool,
     dry_run: bool,
 ) -> str | None:
@@ -366,6 +401,9 @@ def _remove_single_set(
         remove_worktree_set(workspace_root, name, force=force, dry_run=dry_run)
     except MetaError as exc:
         return str(exc)
+
+    if not dry_run:
+        _cleanup_stale_set_metadata(worktrees_dir, name)
 
     action_label = "[dry-run] 预览删除" if dry_run else "已删除"
     action_style = AnsiStyle.WARN if dry_run else AnsiStyle.OK
@@ -477,6 +515,8 @@ def _delete_git_worktrees(  # pylint: disable=too-many-arguments,too-many-locals
 
     summary = f"汇总: 成功 {len(succeeded)} 个，失败 {len(failed)} 个。"
     print_styled(summary, AnsiStyle.ERROR if failed else AnsiStyle.OK)
+    if failed and not force:
+        print_styled("提示: 如确认丢弃未提交修改或残留文件，可追加 --force (-f) 重试。", AnsiStyle.DIM, file=sys.stderr)
     if not dry_run and current_name and current_name in succeeded:
         print_styled(
             f"提示: current.code-workspace 原指向的 '{current_name}' 已删除，可运行 pmeta workspace 切换到其他 worktree。",
@@ -555,13 +595,15 @@ def _detect_meta_remove_context(workspace_root: Path) -> tuple[Path | None, str 
         return None, None
 
 
-def _remove_meta_sets(
+def _remove_meta_sets(  # pylint: disable=too-many-arguments
     args: argparse.Namespace,
     workspace_root: Path,
     target_names: Sequence[str],
     dirty_names: Sequence[str],
     current_name: str | None,
     sets_by_name: dict[str, WorktreeSet],
+    *,
+    worktrees_dir: Path | None = None,
 ) -> int:
     """删除 meta worktree 集并清理主仓库分支，返回退出码（130 表示用户取消）。"""
     if (
@@ -583,6 +625,7 @@ def _remove_meta_sets(
             workspace_root,
             name,
             sets_by_name.get(name),
+            worktrees_dir=worktrees_dir,
             force=bool(args.force),
             dry_run=bool(args.dry_run),
         )
@@ -594,6 +637,8 @@ def _remove_meta_sets(
 
     summary = f"汇总: 成功 {len(succeeded)} 个，失败 {len(failed)} 个。"
     print_styled(summary, AnsiStyle.ERROR if failed else AnsiStyle.OK)
+    if failed and not args.force:
+        print_styled("提示: 如确认丢弃未提交修改或残留文件，可追加 --force (-f) 重试。", AnsiStyle.DIM, file=sys.stderr)
     if not args.dry_run and current_name and current_name in succeeded:
         print_styled(
             f"提示: current.code-workspace 原指向的 '{current_name}' 已删除，可运行 pmeta workspace 切换到其他集。",
@@ -602,15 +647,41 @@ def _remove_meta_sets(
     return int(ExitCode.FAILURE if failed else ExitCode.SUCCESS)
 
 
+def _split_remove_targets(
+    target_names: Sequence[str],
+    sets_by_name: dict[str, WorktreeSet],
+    worktrees_dir: Path | None,
+    *,
+    allow_fallback: bool,
+) -> tuple[list[str], list[str]]:
+    """按是否命中 meta 集将显式目标拆分为 (meta_targets, git_fallback_targets)。"""
+    if not allow_fallback:
+        return list(target_names), []
+    meta_targets: list[str] = []
+    git_targets: list[str] = []
+    for name in target_names:
+        if name in sets_by_name or (worktrees_dir is not None and (worktrees_dir / name).is_dir()):
+            meta_targets.append(name)
+        else:
+            git_targets.append(name)
+    return meta_targets, git_targets
+
+
 def _run_remove(args: argparse.Namespace) -> int:
     start = Path(args.root).expanduser() if args.root else Path.cwd()
     if args.mode == WorkspaceMode.GIT:
         return _run_plain_remove(args, start, _git_mode_current_dir(args))
-    workspace_root = find_workspace_root(args.root)
+    allow_fallback = _allow_git_fallback(args)
+    try:
+        workspace_root = find_workspace_root(args.root)
+    except MetaError:
+        if allow_fallback:
+            return _run_plain_remove(args, start, FALLBACK_WORKSPACE_DIR)
+        raise
     worktrees_dir, current_name = _detect_meta_remove_context(workspace_root)
 
     sets = _load_sets(workspace_root)
-    if args.fallback and not args.names and not sets:
+    if allow_fallback and not args.names and not sets:
         return _run_plain_remove(args, start, worktrees_dir or FALLBACK_WORKSPACE_DIR)
     sets_by_name = {item.name: item for item in sets}
     resolved = _resolve_remove_targets(args, current_name, sets)
@@ -618,12 +689,13 @@ def _run_remove(args: argparse.Namespace) -> int:
         return int(ExitCode.CANCELLED)
     target_names, dirty_names = resolved
 
-    git_names: list[str] = []
-    if args.fallback and worktrees_dir is not None:
-        git_names = [name for name in target_names if not (worktrees_dir / name).is_dir()]
-        if git_names:
-            target_names = [name for name in target_names if (worktrees_dir / name).is_dir()]
-            dirty_names = [name for name in dirty_names if name in target_names]
+    target_names, git_names = _split_remove_targets(
+        target_names,
+        sets_by_name,
+        worktrees_dir,
+        allow_fallback=allow_fallback,
+    )
+    dirty_names = [name for name in dirty_names if name in target_names]
 
     exit_code = int(ExitCode.SUCCESS)
     if target_names:
@@ -634,6 +706,7 @@ def _run_remove(args: argparse.Namespace) -> int:
             dirty_names,
             current_name,
             sets_by_name,
+            worktrees_dir=worktrees_dir,
         )
         if meta_code == ExitCode.CANCELLED:
             return meta_code
@@ -652,14 +725,14 @@ def _run_vscode_settings(args: argparse.Namespace) -> int:
         settings_path = update_plain_vscode_settings(find_git_root(start))
         emit(f"{paint('Updated', AnsiStyle.OK)} {paint(settings_path, AnsiStyle.PATH)}")
         return int(ExitCode.SUCCESS)
-    workspace_root = find_workspace_root(args.root)
     try:
+        workspace_root = find_workspace_root(args.root)
         settings_path, managed_count, kept_count, excluded_count = update_vscode_settings(
             workspace_root,
             extra_keep=args.keep,
         )
     except MetaError:
-        if not args.fallback:
+        if not _allow_git_fallback(args):
             raise
         settings_path = update_plain_vscode_settings(find_git_root(start))
         emit(f"{paint('Updated', AnsiStyle.OK)} {paint(settings_path, AnsiStyle.PATH)}")
@@ -673,11 +746,16 @@ def _run_vscode_settings(args: argparse.Namespace) -> int:
 
 
 def _resolve_workspace_root_by_mode(args: argparse.Namespace) -> Path:
-    """按 --mode 解析工作区根：git 模式定位 Git 仓库根，meta 模式要求 .meta.yaml。"""
+    """按 --mode 解析工作区根：git 定位 Git 根，meta 要求 .meta.yaml，auto 优先 .meta.yaml 并回退 Git 根。"""
     start = Path(args.root).expanduser() if args.root else Path.cwd()
     if args.mode == WorkspaceMode.GIT:
         return find_git_root(start)
-    return find_workspace_root(args.root)
+    try:
+        return find_workspace_root(args.root)
+    except MetaError:
+        if _allow_git_fallback(args):
+            return find_git_root(start)
+        raise
 
 
 def _run_link_env(args: argparse.Namespace) -> int:

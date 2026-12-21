@@ -11,7 +11,7 @@ import pytest
 
 from plum_tools._pmeta.cli import parse_args
 from plum_tools._pmeta.config import MetaError, WorktreeRepo, WorktreeSet
-from plum_tools._pmeta.constants import ExitCode
+from plum_tools._pmeta.constants import ExitCode, WorkspaceMode
 from plum_tools.cli.pmeta import main
 
 
@@ -214,3 +214,174 @@ def test_remove_explicit_multiple_with_partial_failure(
     assert "已删除: ok-set" in captured.out
     assert "成功 1 个，失败 1 个" in captured.out
     assert "删除失败 bad-set" in captured.err
+    assert "--force (-f)" in captured.err
+
+
+def test_parse_args_default_modes_and_fallback_validation() -> None:
+    assert parse_args(["workspace"]).mode == WorkspaceMode.AUTO
+    assert parse_args(["remove"]).mode == WorkspaceMode.AUTO
+    assert parse_args(["vscode-settings"]).mode == WorkspaceMode.AUTO
+    assert parse_args(["link-env"]).mode == WorkspaceMode.META
+    assert parse_args(["hook", "post-create"]).mode == WorkspaceMode.META
+
+    meta_fallback = parse_args(["remove", "-m", "meta", "--fallback"])
+    assert meta_fallback.mode == WorkspaceMode.META
+    assert meta_fallback.fallback is True
+
+    with pytest.raises(SystemExit) as exc_info:
+        parse_args(["remove", "--fallback"])
+    assert exc_info.value.code == 2
+
+
+def test_workspace_auto_prefers_meta_then_falls_back_to_git(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    wt_dir = tmp_path / "wt"
+    (wt_dir / "feat-meta" / "team" / "app").mkdir(parents=True)
+    (tmp_path / ".meta.yaml").write_text(f"worktrees_dir: {wt_dir}\n", encoding="utf-8")
+
+    meta_set = WorktreeSet(
+        name="feat-meta",
+        root=str(wt_dir / "feat-meta"),
+        repos=(WorktreeRepo(alias="team/app", branch="feat-meta"),),
+    )
+    monkeypatch.setattr("sys.stdin.isatty", lambda: True)
+    monkeypatch.setattr("sys.stdout.isatty", lambda: True)
+
+    # 有 .meta.yaml 且存在 meta 集时优先走 meta
+    with (
+        mock.patch("plum_tools._pmeta.service.list_worktree_sets", return_value=[meta_set]),
+        mock.patch("plum_tools._pmeta.service.select_worktree_set", return_value=meta_set),
+        mock.patch("plum_tools._pmeta.service.confirm_open_workspace", return_value=False),
+        mock.patch("plum_tools._pmeta.service.list_git_worktrees") as mock_git_list,
+    ):
+        assert main(["workspace", "--root", str(tmp_path)]) == ExitCode.SUCCESS
+    mock_git_list.assert_not_called()
+
+    # 有 .meta.yaml 但 meta 集为空时自动回退 git worktree
+    git_wt_path = tmp_path / "git-wt"
+    git_wt_path.mkdir()
+    git_wt = WorktreeSet(
+        name="feat-git",
+        root=str(tmp_path),
+        repos=(WorktreeRepo(alias="git-wt", branch="feat-git", path=str(git_wt_path)),),
+    )
+    with (
+        mock.patch("plum_tools._pmeta.service.list_worktree_sets", return_value=[]),
+        mock.patch("plum_tools._pmeta.service.find_git_root", return_value=tmp_path),
+        mock.patch("plum_tools._pmeta.service.list_git_worktrees", return_value=[git_wt]),
+        mock.patch("plum_tools._pmeta.service.select_worktree_set", return_value=git_wt),
+        mock.patch("plum_tools._pmeta.service.confirm_open_workspace", return_value=False),
+    ):
+        assert main(["workspace", "--root", str(tmp_path)]) == ExitCode.SUCCESS
+    payload = json.loads((wt_dir / "current.code-workspace").read_text(encoding="utf-8"))
+    assert payload["folders"] == [{"path": str(git_wt_path.resolve())}]
+
+
+def test_workspace_auto_without_meta_yaml_falls_back_to_plain_git(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    repo_dir = tmp_path / "repo"
+    wt_dir = tmp_path / "repo-wt"
+    cache_dir = tmp_path / "cache"
+    repo_dir.mkdir()
+    wt_dir.mkdir()
+    git_wt = WorktreeSet(
+        name="feat-plain",
+        root=str(tmp_path),
+        repos=(WorktreeRepo(alias="repo-wt", branch="feat-plain", path=str(wt_dir)),),
+    )
+    monkeypatch.setattr("plum_tools._pmeta.service.FALLBACK_WORKSPACE_DIR", cache_dir)
+
+    with (
+        mock.patch("plum_tools._pmeta.service.find_git_root", return_value=repo_dir),
+        mock.patch("plum_tools._pmeta.service.list_git_worktrees", return_value=[git_wt]),
+    ):
+        assert main(["workspace", "--root", str(repo_dir), "feat-plain"]) == ExitCode.SUCCESS
+
+    ws_file = cache_dir / "current.code-workspace"
+    assert ws_file.is_file()
+    payload = json.loads(ws_file.read_text(encoding="utf-8"))
+    assert payload["folders"] == [{"path": str(wt_dir.resolve())}]
+
+
+def test_remove_auto_prefers_meta_cleans_stale_json_and_splits_git_fallback(
+    tmp_path: Path,
+) -> None:
+    wt_dir = tmp_path / "wt"
+    meta_sets_dir = wt_dir / ".meta-sets"
+    meta_sets_dir.mkdir(parents=True)
+    stale_json = meta_sets_dir / "meta-set.json"
+    stale_json.write_text("{}", encoding="utf-8")
+    (tmp_path / ".meta.yaml").write_text(f"worktrees_dir: {wt_dir}\n", encoding="utf-8")
+
+    meta_set = WorktreeSet(name="meta-set", root=str(wt_dir / "meta-set"), repos=())
+    git_wt_dir = tmp_path / "git-only-wt"
+    git_wt_dir.mkdir()
+    git_wt = WorktreeSet(
+        name="git-only",
+        root=str(tmp_path),
+        repos=(WorktreeRepo(alias="git-only-wt", branch="git-only", path=str(git_wt_dir)),),
+    )
+
+    with (
+        mock.patch("plum_tools._pmeta.service.list_worktree_sets", return_value=[meta_set]),
+        mock.patch("plum_tools._pmeta.service.remove_worktree_set", return_value={"success": True}) as mock_meta_rm,
+        mock.patch("plum_tools._pmeta.service.find_git_root", return_value=tmp_path),
+        mock.patch("plum_tools._pmeta.service.list_git_worktrees", return_value=[git_wt]),
+        mock.patch("plum_tools._pmeta.service._remove_plain_worktree", return_value=None) as mock_git_rm,
+    ):
+        code = main(["remove", "--root", str(tmp_path), "meta-set", "git-only", "--yes"])
+
+    assert code == ExitCode.SUCCESS
+    mock_meta_rm.assert_called_once_with(tmp_path.resolve(), "meta-set", force=False, dry_run=False)
+    mock_git_rm.assert_called_once_with(tmp_path, git_wt, force=False, dry_run=False)
+    assert not stale_json.exists()
+
+
+def test_remove_auto_without_meta_yaml_falls_back_to_plain_git(tmp_path: Path) -> None:
+    repo_dir = tmp_path / "plain-repo"
+    wt_dir = tmp_path / "plain-wt"
+    repo_dir.mkdir()
+    wt_dir.mkdir()
+    git_wt = WorktreeSet(
+        name="feat-plain",
+        root=str(tmp_path),
+        repos=(WorktreeRepo(alias="plain-wt", branch="feat-plain", path=str(wt_dir)),),
+    )
+
+    with (
+        mock.patch("plum_tools._pmeta.service.find_git_root", return_value=repo_dir),
+        mock.patch("plum_tools._pmeta.service.list_git_worktrees", return_value=[git_wt]),
+        mock.patch("plum_tools._pmeta.service._remove_plain_worktree", return_value=None) as mock_git_rm,
+    ):
+        code = main(["remove", "--root", str(repo_dir), "feat-plain", "--yes"])
+
+    assert code == ExitCode.SUCCESS
+    mock_git_rm.assert_called_once_with(repo_dir, git_wt, force=False, dry_run=False)
+
+
+def test_vscode_settings_auto_prefers_meta_and_falls_back_to_git(tmp_path: Path) -> None:
+    plain_dir = tmp_path / "plain"
+    plain_dir.mkdir()
+    with (
+        mock.patch("plum_tools._pmeta.service.find_git_root", return_value=plain_dir),
+        mock.patch(
+            "plum_tools._pmeta.service.update_plain_vscode_settings",
+            return_value=plain_dir / ".vscode" / "settings.json",
+        ) as mock_plain,
+    ):
+        assert main(["vscode-settings", "--root", str(plain_dir)]) == ExitCode.SUCCESS
+    mock_plain.assert_called_once_with(plain_dir)
+
+    meta_dir = tmp_path / "meta"
+    meta_dir.mkdir()
+    (meta_dir / ".meta.yaml").write_text("projects: {}\n", encoding="utf-8")
+    with mock.patch(
+        "plum_tools._pmeta.service.update_vscode_settings",
+        return_value=(meta_dir / ".vscode" / "settings.json", 1, 2, 3),
+    ) as mock_meta:
+        assert main(["vscode-settings", "--root", str(meta_dir)]) == ExitCode.SUCCESS
+    mock_meta.assert_called_once_with(meta_dir.resolve(), extra_keep=[])
