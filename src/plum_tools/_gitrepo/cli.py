@@ -3,6 +3,8 @@
 import argparse
 import fnmatch
 import re
+from datetime import datetime
+from functools import partial
 
 from plum_tools._gitrepo.constants import DEFAULT_EXCLUDES, RepositorySortField, Status
 from plum_tools.utils.constants import PROJECTS_DIR
@@ -24,6 +26,20 @@ def compile_host_regex(value: str) -> re.Pattern[str]:
         raise argparse.ArgumentTypeError(f"无效的主机正则表达式：{exc}") from exc
 
 
+def parse_commit_time(value: str, *, end_of_day: bool = False) -> float:
+    """解析 --since/--until 的本地时间为 Unix 时间戳；until 仅给日期时取当天结束。"""
+    text = value.strip()
+    try:
+        parsed = datetime.fromisoformat(text)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError(
+            f"无效的时间格式：{value}（支持 YYYY-MM-DD 或 YYYY-MM-DD HH:MM[:SS]）"
+        ) from exc
+    if end_of_day and re.fullmatch(r"\d{4}-\d{2}-\d{2}", text):
+        parsed = parsed.replace(hour=23, minute=59, second=59, microsecond=999999)
+    return parsed.timestamp()
+
+
 def add_scan_arguments(parser: argparse.ArgumentParser) -> None:
     """为 parser 添加扫描参数，默认检查 stash。"""
     parser.description = "递归检查 Git 仓库状态，查找重复克隆和本地差异。"  # noqa
@@ -35,7 +51,8 @@ def add_scan_arguments(parser: argparse.ArgumentParser) -> None:
         "  gitrepo -p . --group-by name\n"
         "  gitrepo -p . --host '*.xxx.net|github.com'\n"
         "  gitrepo -p . --host-regex '.*\\.xxx\\.net|github\\.com' --json\n"
-        "  gitrepo -p ~/GoProjects --exclude ~/GoProjects/pkg/mod\n\n"
+        "  gitrepo -p ~/GoProjects --exclude ~/GoProjects/pkg/mod\n"
+        "  gitrepo -p . --since 2026-12-21 --until 2026-12-21\n\n"
         "远程分组依据全部远程地址的直接或间接关联。\n"
         "默认只与本地缓存的远程跟踪引用比较，可用 --fetch 更新引用。\n\n"
         "重复状态、统计和提交对比使用 --group-by 指定的分组依据。\n"
@@ -128,6 +145,22 @@ def add_scan_arguments(parser: argparse.ArgumentParser) -> None:
         action="store_const",
         const=(),
         help="不忽略任何状态，取消先前 --ignore-status 指定的忽略项",
+    )
+    scan.add_argument(
+        "--since",
+        dest="since",
+        type=parse_commit_time,
+        metavar="时间",
+        help="仅展示任一本地分支最新提交时间不早于该时间的仓库；支持 YYYY-MM-DD 或 YYYY-MM-DD HH:MM[:SS]，"
+        "按本地时区，仅日期时从当天 00:00:00 起算；默认不限制",
+    )
+    scan.add_argument(
+        "--until",
+        dest="until",
+        type=partial(parse_commit_time, end_of_day=True),
+        metavar="时间",
+        help="仅展示任一本地分支最新提交时间不晚于该时间的仓库；格式同 --since，"
+        "仅日期时计到当天 23:59:59.999999；默认不限制",
     )
     scan.add_argument(
         "--max-depth",

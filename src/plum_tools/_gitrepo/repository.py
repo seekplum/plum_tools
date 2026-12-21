@@ -223,9 +223,14 @@ def _read_branches(repo: Repository, output: str, ignored_statuses: tuple[str, .
     if not output and not repo.branch.startswith("HEAD@"):
         repo.issues.append("尚无提交")
         repo.statuses.append("unborn")
+    # 各本地分支 tip 的提交时间最大值，供 --since/--until 按提交时间筛选；
+    # 先并入 commit_time 以覆盖游离 HEAD（不在 refs/heads 中）的情况。
+    latest = repo.commit_time or 0
     for line in output.splitlines():
         name, upstream, upstream_name, tracking, remote, timestamp = line.split("\0")
         repo.local_branches.append(name)
+        if timestamp and int(timestamp) > latest:
+            latest = int(timestamp)
         if name == repo.branch and timestamp:
             repo.commit_time = int(timestamp)
         if not upstream:
@@ -251,6 +256,7 @@ def _read_branches(repo: Repository, output: str, ignored_statuses: tuple[str, .
             summary = "，".join(f"{labels[kind]} {count}" for kind, count in differences)
             repo.add_branch_issue(name, f" → {upstream_name}：{summary}")
             repo.statuses.extend(kind for kind, _ in differences)
+    repo.max_commit_time = latest or None
 
 
 def _read_bare_status(repo: Repository, stash: bool = True, ignored_statuses: tuple[str, ...] = ()) -> None:

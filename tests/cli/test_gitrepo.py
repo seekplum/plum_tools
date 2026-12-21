@@ -74,6 +74,7 @@ def test_main_scan_issues_stash_options(
         ignored_statuses=("submodule-pointer",),
         backend=mock.ANY,
         max_depth=3,
+        commit_range=None,
     )
 
 
@@ -138,6 +139,7 @@ def test_main_scan_stash_options(options: list[str]) -> None:
         ignored_statuses=("submodule-pointer",),
         backend=mock.ANY,
         max_depth=3,
+        commit_range=None,
     )
 
 

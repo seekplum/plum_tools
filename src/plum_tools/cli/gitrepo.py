@@ -22,6 +22,8 @@ def main() -> None:
     args = parser.parse_args()
     if args.max_depth < 0:
         parser.error("--max-depth 不能为负数")
+    if args.since is not None and args.until is not None and args.since > args.until:
+        parser.error("--since 不能晚于 --until")
     display_options: dict[str, Any] = {}
     if args.compact:
         display_options["compact"] = True
@@ -50,6 +52,7 @@ def main() -> None:
         backend=backend,
         max_depth=args.max_depth,
         **display_options,
+        commit_range=(args.since, args.until) if args.since is not None or args.until is not None else None,
     )
 
 

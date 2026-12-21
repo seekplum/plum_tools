@@ -42,6 +42,7 @@ class Repository:  # pylint: disable=too-many-instance-attributes
     counts: dict[str, int] = field(default_factory=dict)
 
     commit_time: int | None = None
+    max_commit_time: int | None = None
     commit: str = ""
     commit_relations: list[RepositoryRelation] = field(default_factory=list)
     submodule: bool = False

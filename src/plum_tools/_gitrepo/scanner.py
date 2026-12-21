@@ -5,6 +5,7 @@ import re
 from collections.abc import Generator
 from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
 from contextvars import copy_context
+from datetime import datetime
 from functools import partial
 from pathlib import Path
 
@@ -182,8 +183,10 @@ def scan_projects(  # pylint: disable=too-many-arguments,too-many-locals
     ignored_statuses: tuple[str, ...] = (),
     backend: GitBackend | None = None,
     max_depth: int = 0,
+    commit_range: tuple[float | None, float | None] | None = None,
 ) -> None:
-    """扫描 paths，按 group_by 合并，用 statuses 和 host_filter 筛选结果。
+    """扫描 paths，按 group_by 合并，用 statuses、host_filter 和 commit_range 筛选结果。
+    commit_range 为 (since, until) Unix 时间戳，按各本地分支最新提交时间过滤。
     detail 展示文件及 stash 详情；JSON 始终包含详情，compact 仅精简表格。
     backend 缺省为 subprocess 实现（行为不变），可注入 pygit2 后端加速。
     max_depth 限制相对每个扫描根目录的向下层数，0 表示不限制。
@@ -205,20 +208,24 @@ def scan_projects(  # pylint: disable=too-many-arguments,too-many-locals
         progress.update(progress.checking, description="比较重复仓库")
         compare_duplicate_heads(repos, group_by)
     if json_output:
-        report = _build_scan_report(repos, errors, group_by, statuses, host_filter, sort)
+        report = _build_scan_report(repos, errors, group_by, statuses, host_filter, sort, commit_range=commit_range)
+        options: dict[str, object] = {
+            "group_by": group_by,
+            "statuses": list(statuses),
+            **({"ignored_statuses": list(ignored_statuses)} if ignored_statuses else {}),
+            "fetch": fetch,
+            "stash_checked": stash,
+            "max_depth": max_depth,
+        }
+        if commit_range is not None:
+            options["commit_since"] = _format_commit_bound(commit_range[0])
+            options["commit_until"] = _format_commit_bound(commit_range[1])
         write_json_result(
             "gitrepo",
             report.summary,
             _scan_json_repositories(report),
             errors,
-            {
-                "group_by": group_by,
-                "statuses": list(statuses),
-                **({"ignored_statuses": list(ignored_statuses)} if ignored_statuses else {}),
-                "fetch": fetch,
-                "stash_checked": stash,
-                "max_depth": max_depth,
-            },
+            options,
             schema_version=2,
         )
         return
@@ -234,4 +241,10 @@ def scan_projects(  # pylint: disable=too-many-arguments,too-many-locals
         detail=detail,
         sort=sort,
         ignored_statuses=ignored_statuses,
+        commit_range=commit_range,
     )
+
+
+def _format_commit_bound(timestamp: float | None) -> str | None:
+    """把 Unix 时间戳格式化为本地 ISO 时间，None 原样返回。"""
+    return datetime.fromtimestamp(timestamp).isoformat(timespec="seconds") if timestamp is not None else None

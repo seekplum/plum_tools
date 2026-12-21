@@ -316,6 +316,7 @@ def test_scan_json_filtering_preserves_all_scan_totals(
         "kind": "normal",
         "duplicate_clone": True,
         "commit_time": None,
+        "max_commit_time": None,
         "commit": "a" * 40,
         "commit_relations": [
             {"path": path, "status": "equal", "local_only": 0, "other_only": 0, "reason": ""}

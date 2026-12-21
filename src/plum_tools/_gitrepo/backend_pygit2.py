@@ -434,11 +434,15 @@ class Pygit2Backend:
         if not output and not repo.branch.startswith("HEAD@"):
             repo.issues.append("尚无提交")
             repo.statuses.append("unborn")
+        # 与 subprocess 版一致：取各本地分支 tip 提交时间最大值，游离 HEAD 经 commit_time 并入。
+        latest = repo.commit_time or 0
         for line in output.splitlines():
             if not line:
                 continue
             name, upstream, upstream_name, tracking, remote, timestamp = line.split("\0")
             repo.local_branches.append(name)
+            if timestamp and int(timestamp) > latest:
+                latest = int(timestamp)
             if name == repo.branch and timestamp:
                 repo.commit_time = int(timestamp)
             if not upstream:
@@ -464,6 +468,7 @@ class Pygit2Backend:
                 summary = "，".join(f"{labels[kind]} {count}" for kind, count in differences)
                 repo.add_branch_issue(name, f" → {upstream_name}：{summary}")
                 repo.statuses.extend(kind for kind, _ in differences)
+        repo.max_commit_time = latest or None
 
 
 def _status_code(flags: int) -> str:

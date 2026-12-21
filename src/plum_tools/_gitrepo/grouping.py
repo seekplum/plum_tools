@@ -113,13 +113,23 @@ def _merge_name_groups(grouped: dict[str, dict[str, list[Repository]]]) -> dict[
     return dict(merged)
 
 
-def _build_scan_report(
+def _in_commit_range(repo: Repository, commit_range: tuple[float | None, float | None] | None) -> bool:
+    """仓库任一本地分支最新提交时间落在 (since, until) Unix 时间戳区间内；未启用筛选时恒为真。"""
+    if commit_range is None:
+        return True
+    since, until = commit_range
+    timestamp = repo.max_commit_time
+    return timestamp is not None and (since is None or timestamp >= since) and (until is None or timestamp <= until)
+
+
+def _build_scan_report(  # pylint: disable=too-many-arguments
     repos: list[Repository],
     errors: list[DirectoryScanError],
     group_by: str,
     statuses: tuple[str, ...],
     host_filter: re.Pattern[str] | None,
     sort: list[SortField] | None = None,
+    commit_range: tuple[float | None, float | None] | None = None,
 ) -> _ScanReport:
     remote_groups = _remote_groups(repos)
     duplicate_repos = duplicate_groups(repos, group_by)
@@ -131,7 +141,8 @@ def _build_scan_report(
             key: [
                 repo
                 for repo in group
-                if "all" in statuses or _repository_statuses(repo, duplicates).intersection(statuses)
+                if _in_commit_range(repo, commit_range)
+                and ("all" in statuses or _repository_statuses(repo, duplicates).intersection(statuses))
             ]
             for key, group in grouped[host].items()
             if host_filter is None or _matches_host(group, host_filter)

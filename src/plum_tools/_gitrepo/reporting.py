@@ -302,8 +302,9 @@ def _print_scan_results(  # pylint: disable=too-many-arguments
     detail: bool = False,
     sort: list[SortField] | None = None,
     ignored_statuses: tuple[str, ...] = (),
+    commit_range: tuple[float | None, float | None] | None = None,
 ) -> None:
-    report = _build_scan_report(repos, errors, group_by, statuses, host_filter, sort)
+    report = _build_scan_report(repos, errors, group_by, statuses, host_filter, sort, commit_range=commit_range)
     console.print(
         "已启用远程更新；更新失败的仓库按缓存检查。" if fetch else "远程差异依据本地缓存引用；使用 --fetch 可先更新。"
     )
