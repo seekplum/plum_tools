@@ -3,7 +3,7 @@
 import argparse
 import fnmatch
 import re
-from datetime import datetime
+from datetime import datetime, timedelta
 from functools import partial
 
 from plum_tools._gitrepo.constants import DEFAULT_EXCLUDES, RepositorySortField, Status
@@ -26,16 +26,27 @@ def compile_host_regex(value: str) -> re.Pattern[str]:
         raise argparse.ArgumentTypeError(f"无效的主机正则表达式：{exc}") from exc
 
 
+# --since/--until 支持的相对日期关键字（不区分大小写），值为相对今天的天数偏移。
+_RELATIVE_DAYS = {"today": 0, "yesterday": -1}
+
+
 def parse_commit_time(value: str, *, end_of_day: bool = False) -> float:
-    """解析 --since/--until 的本地时间为 Unix 时间戳；until 仅给日期时取当天结束。"""
+    """解析 --since/--until 的本地时间为 Unix 时间戳；until 仅给日期时取当天结束。
+
+    支持 today / yesterday 关键字及 YYYY-MM-DD、YYYY-MM-DD HH:MM[:SS] 等 ISO 格式。
+    """
     text = value.strip()
-    try:
-        parsed = datetime.fromisoformat(text)
-    except ValueError as exc:
-        raise argparse.ArgumentTypeError(
-            f"无效的时间格式：{value}（支持 YYYY-MM-DD 或 YYYY-MM-DD HH:MM[:SS]）"
-        ) from exc
-    if end_of_day and re.fullmatch(r"\d{4}-\d{2}-\d{2}", text):
+    keyword = _RELATIVE_DAYS.get(text.lower())
+    if keyword is not None:
+        parsed = (datetime.now() + timedelta(days=keyword)).replace(hour=0, minute=0, second=0, microsecond=0)
+    else:
+        try:
+            parsed = datetime.fromisoformat(text)
+        except ValueError as exc:
+            raise argparse.ArgumentTypeError(
+                f"无效的时间格式：{value}（支持 YYYY-MM-DD、YYYY-MM-DD HH:MM[:SS]、today、yesterday）"
+            ) from exc
+    if end_of_day and (keyword is not None or re.fullmatch(r"\d{4}-\d{2}-\d{2}", text)):
         parsed = parsed.replace(hour=23, minute=59, second=59, microsecond=999999)
     return parsed.timestamp()
 
@@ -52,7 +63,7 @@ def add_scan_arguments(parser: argparse.ArgumentParser) -> None:
         "  gitrepo -p . --host '*.xxx.net|github.com'\n"
         "  gitrepo -p . --host-regex '.*\\.xxx\\.net|github\\.com' --json\n"
         "  gitrepo -p ~/GoProjects --exclude ~/GoProjects/pkg/mod\n"
-        "  gitrepo -p . --since 2026-12-21 --until 2026-12-21\n\n"
+        "  gitrepo -p . --since today --until today\n\n"
         "远程分组依据全部远程地址的直接或间接关联。\n"
         "默认只与本地缓存的远程跟踪引用比较，可用 --fetch 更新引用。\n\n"
         "重复状态、统计和提交对比使用 --group-by 指定的分组依据。\n"
@@ -151,8 +162,8 @@ def add_scan_arguments(parser: argparse.ArgumentParser) -> None:
         dest="since",
         type=parse_commit_time,
         metavar="时间",
-        help="仅展示任一本地分支最新提交时间不早于该时间的仓库；支持 YYYY-MM-DD 或 YYYY-MM-DD HH:MM[:SS]，"
-        "按本地时区，仅日期时从当天 00:00:00 起算；默认不限制",
+        help="仅展示任一本地分支最新提交时间不早于该时间的仓库；支持 YYYY-MM-DD、YYYY-MM-DD HH:MM[:SS] "
+        "及 today、yesterday（不区分大小写），按本地时区，仅日期时从当天 00:00:00 起算；默认不限制",
     )
     scan.add_argument(
         "--until",
@@ -160,7 +171,7 @@ def add_scan_arguments(parser: argparse.ArgumentParser) -> None:
         type=partial(parse_commit_time, end_of_day=True),
         metavar="时间",
         help="仅展示任一本地分支最新提交时间不晚于该时间的仓库；格式同 --since，"
-        "仅日期时计到当天 23:59:59.999999；默认不限制",
+        "仅日期或关键字时计到当天 23:59:59.999999；默认不限制",
     )
     scan.add_argument(
         "--max-depth",
