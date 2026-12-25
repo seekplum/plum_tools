@@ -90,6 +90,9 @@ def update_vscode_settings(
     existing["files.exclude"] = files_exclude
     # 仅检测工作区根目录自身仓库，避免平铺一级子仓被 VS Code 源代码管理面板全部扫出
     existing["git.repositoryScanMaxDepth"] = 0
+    # meta 根目录聚合多个异构子仓，关闭终端自动激活避免误 source 某个一级子仓的 .venv
+    existing["python.terminal.activateEnvironment"] = False
+    existing["python.terminal.activateEnvInCurrentTerminal"] = False
     existing["search.useIgnoreFiles"] = False
     existing["search.exclude"] = dict(DEFAULT_SEARCH_EXCLUDE)
 

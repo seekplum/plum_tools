@@ -172,6 +172,8 @@ def test_update_vscode_settings_preserves_custom_keys(tmp_path: Path) -> None:
     saved = json.loads(settings_path.read_text(encoding="utf-8"))
     assert saved["editor.tabSize"] == 4
     assert saved["git.repositoryScanMaxDepth"] == 0
+    assert saved["python.terminal.activateEnvironment"] is False
+    assert saved["python.terminal.activateEnvInCurrentTerminal"] is False
     assert saved["search.useIgnoreFiles"] is False
     assert saved["files.exclude"] == {"team/b": True}
 
