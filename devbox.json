@@ -9,7 +9,7 @@
   "shell": {
     "init_hook": [
       "uv sync --frozen",
-      "uv run pre-commit install",
+      "[ ! -e .git ] || uv run pre-commit install",
       "printf \"\\033[1;34m📦 Environment:\\033[0m %s | uv %s\\n\" \"$(uv run python --version 2>&1)\" \"$(uv --version | awk '{print $2}')\"",
       "printf \"\\033[1;32m🚀 Poe Tasks:\\033[0m\"",
       "printf \"\\tuv run poe { format | lint }\\n\""
