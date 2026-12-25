@@ -88,6 +88,8 @@ def update_vscode_settings(
     existing = _load_settings_dict(vscode_settings)
 
     existing["files.exclude"] = files_exclude
+    # 仅检测工作区根目录自身仓库，避免平铺一级子仓被 VS Code 源代码管理面板全部扫出
+    existing["git.repositoryScanMaxDepth"] = 0
     existing["search.useIgnoreFiles"] = False
     existing["search.exclude"] = dict(DEFAULT_SEARCH_EXCLUDE)
 
