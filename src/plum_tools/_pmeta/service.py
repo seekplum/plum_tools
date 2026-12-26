@@ -18,6 +18,7 @@ from plum_tools._pmeta.config import (
     list_git_worktrees,
     list_nested_git_repos,
     list_worktree_sets,
+    load_managed_paths,
     read_worktrees_dir,
     remove_worktree_set,
 )
@@ -31,6 +32,7 @@ from plum_tools._pmeta.constants import (
     HookAction,
     WorkspaceMode,
 )
+from plum_tools._pmeta.ignore import sync_gitignore_file, update_ignore_file
 from plum_tools._pmeta.selector import (
     confirm_open_workspace,
     confirm_remove_worktrees,
@@ -719,7 +721,7 @@ def _run_remove(args: argparse.Namespace) -> int:
     return exit_code
 
 
-def _run_vscode_settings(args: argparse.Namespace) -> int:
+def _run_sync(args: argparse.Namespace) -> int:
     start = Path(args.root).expanduser() if args.root else Path.cwd()
     if args.mode == WorkspaceMode.GIT:
         settings_path = update_plain_vscode_settings(find_git_root(start))
@@ -727,10 +729,18 @@ def _run_vscode_settings(args: argparse.Namespace) -> int:
         return int(ExitCode.SUCCESS)
     try:
         workspace_root = find_workspace_root(args.root)
+        managed_paths = load_managed_paths(workspace_root)
         settings_path, managed_count, kept_count, excluded_count = update_vscode_settings(
             workspace_root,
             extra_keep=args.keep,
+            managed_paths=managed_paths,
         )
+        ignore_path, ignore_repo_count = update_ignore_file(
+            workspace_root,
+            extra_keep=args.keep,
+            managed_paths=managed_paths,
+        )
+        gitignore_path, gitignore_created, gitignore_added = sync_gitignore_file(workspace_root)
     except MetaError:
         if not _allow_git_fallback(args):
             raise
@@ -742,6 +752,19 @@ def _run_vscode_settings(args: argparse.Namespace) -> int:
         f"kept {managed_count} managed repos + {kept_count} root entries, "
         f"excluded {excluded_count} entries."
     )
+    emit(
+        f"{paint('Updated', AnsiStyle.OK)} {paint(ignore_path, AnsiStyle.PATH)}: "
+        f"allowed {ignore_repo_count} managed repos."
+    )
+    if gitignore_created:
+        emit(f"{paint('Created', AnsiStyle.OK)} {paint(gitignore_path, AnsiStyle.PATH)}")
+    elif gitignore_added:
+        emit(
+            f"{paint('Updated', AnsiStyle.OK)} {paint(gitignore_path, AnsiStyle.PATH)}: "
+            f"appended {gitignore_added} missing rules."
+        )
+    else:
+        emit(f"{paint('Unchanged', AnsiStyle.DIM)} {paint(gitignore_path, AnsiStyle.PATH)}")
     return int(ExitCode.SUCCESS)
 
 
@@ -785,8 +808,8 @@ def run(args: argparse.Namespace) -> int:
         return _run_workspace(args)
     if args.command == Command.REMOVE:
         return _run_remove(args)
-    if args.command == Command.VSCODE_SETTINGS:
-        return _run_vscode_settings(args)
+    if args.command == Command.SYNC:
+        return _run_sync(args)
     if args.command == Command.LINK_ENV:
         return _run_link_env(args)
     if args.command == Command.HOOK:

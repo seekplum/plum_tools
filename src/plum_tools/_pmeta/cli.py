@@ -26,7 +26,7 @@ HELP_EPILOG = """示例:
                                             # 默认优先 meta worktree 集，无集/无 .meta.yaml 时回退 git worktree
   pmeta rm set-a set-b --force              # 强制删除多个指定的 worktree 集，并强制删除主仓库对应分支
   pmeta rm --dry-run                        # 预览将要删除的 worktree 集与分支，不实际执行
-  pmeta vscode-settings                     # 生成/更新 .vscode/settings.json（有 .meta.yaml 走 meta，否则走单仓）
+  pmeta sync                                # 同步 .vscode/settings.json、.ignore 与 .gitignore（无 .meta.yaml 仅同步单仓配置）
   pmeta link-env < payload.json             # 软链主 checkout 中被 git 忽略的环境文件
   pmeta hook post-create < payload.json     # 执行完整的 post-create hook（软链 + 更新 workspace）
 """
@@ -142,7 +142,7 @@ def _add_remove_arguments(parser: argparse.ArgumentParser) -> None:
     _add_mode_arguments(parser)
 
 
-def _add_vscode_settings_arguments(parser: argparse.ArgumentParser) -> None:
+def _add_sync_arguments(parser: argparse.ArgumentParser) -> None:
     _add_root_argument(parser)
     parser.add_argument(
         "--keep",
@@ -150,7 +150,7 @@ def _add_vscode_settings_arguments(parser: argparse.ArgumentParser) -> None:
         nargs="+",
         default=[],
         metavar="ENTRY",
-        help=f"追加在侧边栏保留显示的根目录条目（默认保留: {', '.join(KEEP_ROOT_ENTRIES)}）",
+        help=f"追加在侧边栏与 .ignore 中保留的根目录条目（默认保留: {', '.join(KEEP_ROOT_ENTRIES)}）",
     )
     _add_mode_arguments(parser)
 
@@ -216,9 +216,9 @@ def build_parser() -> argparse.ArgumentParser:
         aliases=["rm"],
         help="交互式多选或按名称批量删除 worktree 集",
     )
-    vscode_parser = subparsers.add_parser(
-        Command.VSCODE_SETTINGS,
-        help="根据 .meta.yaml 生成/更新 .vscode/settings.json",
+    sync_parser = subparsers.add_parser(
+        Command.SYNC,
+        help="根据 .meta.yaml 同步 .vscode/settings.json、.ignore 与 .gitignore",
     )
     link_env_parser = subparsers.add_parser(
         Command.LINK_ENV,
@@ -231,7 +231,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     _add_workspace_arguments(workspace_parser)
     _add_remove_arguments(remove_parser)
-    _add_vscode_settings_arguments(vscode_parser)
+    _add_sync_arguments(sync_parser)
     _add_link_env_arguments(link_env_parser)
     _add_hook_arguments(hook_parser)
     return parser

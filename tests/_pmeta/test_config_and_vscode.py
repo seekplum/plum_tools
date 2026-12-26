@@ -19,6 +19,7 @@ from plum_tools._pmeta.config import (
     read_worktrees_dir,
     remove_worktree_set,
 )
+from plum_tools._pmeta.ignore import render_ignore_content, sync_gitignore_file, update_ignore_file
 from plum_tools._pmeta.vscode import (
     build_files_exclude,
     detect_current_worktree_set,
@@ -69,7 +70,15 @@ projects:
     ok_proc = subprocess.CompletedProcess(
         args=["meta", "--json", "project", "list"],
         returncode=0,
-        stdout=json.dumps({"success": True, "results": [{"data": {"path": "team/app1"}}]}),
+        stdout=json.dumps(
+            {
+                "success": True,
+                "results": [
+                    {"data": {"path": ".", "is_meta": True, "meta": True}},
+                    {"data": {"path": "team/app1", "is_meta": False}},
+                ],
+            }
+        ),
         stderr="",
     )
     with mock.patch("plum_tools._pmeta.config.run_process", return_value=ok_proc):
@@ -157,6 +166,7 @@ def test_update_vscode_settings_preserves_custom_keys(tmp_path: Path) -> None:
     _write_meta_yaml(tmp_path, "projects:\n  a:\n    path: team/a\n")
     (tmp_path / "team" / "a").mkdir(parents=True)
     (tmp_path / "team" / "b").mkdir(parents=True)
+    (tmp_path / ".ignore").write_text("/*\n", encoding="utf-8")
     (tmp_path / "extra_dir").mkdir()
     vscode_dir = tmp_path / ".vscode"
     vscode_dir.mkdir()
@@ -167,7 +177,7 @@ def test_update_vscode_settings_preserves_custom_keys(tmp_path: Path) -> None:
 
     assert settings_path == vscode_dir / "settings.json"
     assert managed == 1
-    assert kept == 6
+    assert kept == 7
     assert excluded == 1
     saved = json.loads(settings_path.read_text(encoding="utf-8"))
     assert saved["editor.tabSize"] == 4
@@ -234,3 +244,78 @@ def test_read_payload_repo_paths_validation() -> None:
 
     with pytest.raises(MetaError, match="缺少 name"):
         read_payload_repo_paths(json.dumps({"repos": []}))
+
+
+def test_render_and_update_ignore_file_single_and_multi_level(tmp_path: Path) -> None:
+    (tmp_path / "custom_dir").mkdir()
+    (tmp_path / "notes.md").write_text("hi\n", encoding="utf-8")
+
+    # 单层子仓
+    single_content = render_ignore_content(
+        ["dotfiles", "plum_tools"],
+        extra_keep=("custom_dir", "notes.md", ".ignore"),
+        workspace_root=tmp_path,
+    )
+    assert "登记的 2 个子仓" in single_content
+    assert "!/custom_dir/\n!/notes.md\n" in single_content
+    assert "\n# 已登记子仓\n!/dotfiles/\n!/plum_tools/\n" in single_content
+
+    # 多层嵌套子仓（2 层与 3 层混合）
+    multi_content = render_ignore_content(
+        ["org/repo-a", "deep/group/active", "deep/other"],
+        workspace_root=tmp_path,
+    )
+    assert (
+        "\n# deep\n!/deep/\n/deep/*\n!/deep/group/\n/deep/group/*\n!/deep/group/active/\n!/deep/other/\n"
+        in multi_content
+    )
+    assert "\n# org\n!/org/\n/org/*\n!/org/repo-a/\n" in multi_content
+    assert "# 已登记子仓" not in multi_content
+
+    # 写入文件
+    _write_meta_yaml(tmp_path, "projects:\n  a:\n    path: team/a\n")
+    with mock.patch("plum_tools._pmeta.config.run_process", side_effect=FileNotFoundError):
+        ignore_path, count = update_ignore_file(tmp_path)
+    assert ignore_path == tmp_path / ".ignore"
+    assert count == 1
+    assert "!/team/a/\n" in ignore_path.read_text(encoding="utf-8")
+
+
+def test_sync_gitignore_file_creates_and_appends_missing_only(tmp_path: Path) -> None:
+    # 1. 不存在时创建完整默认白名单 .gitignore
+    gitignore_path, created, added = sync_gitignore_file(tmp_path)
+    assert gitignore_path == tmp_path / ".gitignore"
+    assert created is True
+    assert added == 0
+    initial_text = gitignore_path.read_text(encoding="utf-8")
+    assert "/*\n" in initial_text
+    assert "!.ignore\n" in initial_text
+    assert ".meta/**/.DS_Store\n" in initial_text
+
+    # 2. 规则已齐全时保持原样
+    _, created2, added2 = sync_gitignore_file(tmp_path)
+    assert created2 is False
+    assert added2 == 0
+    assert gitignore_path.read_text(encoding="utf-8") == initial_text
+
+    # 3. 已有自定义内容且缺少部分规则时，仅追加缺失规则（忽略前导斜杠等价差异）
+    gitignore_path.write_text(
+        "# 自定义注释\n/*\n!/.gitignore\n!.meta.yaml\n!AGENTS.md\n!.meta/\n!.meta/**\n!custom.txt",
+        encoding="utf-8",
+    )
+    _, created3, added3 = sync_gitignore_file(tmp_path)
+    assert created3 is False
+    assert added3 == 5
+    updated_text = gitignore_path.read_text(encoding="utf-8")
+    assert "# 自定义注释" in updated_text
+    assert "!custom.txt" in updated_text
+    assert "!.ignore\n" in updated_text
+    assert ".meta/**/.DS_Store\n" in updated_text
+    # 等价规则 !.gitignore 不重复追加
+    assert updated_text.count("gitignore") == 1
+
+    # 4. 再次同步保持幂等
+    _, created4, added4 = sync_gitignore_file(tmp_path)
+    assert created4 is False
+    assert added4 == 0
+    assert gitignore_path.read_text(encoding="utf-8") == updated_text

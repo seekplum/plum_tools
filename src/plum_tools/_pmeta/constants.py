@@ -21,7 +21,7 @@ class Command(StrEnum):
 
     WORKSPACE = "workspace"
     REMOVE = "remove"
-    VSCODE_SETTINGS = "vscode-settings"
+    SYNC = "sync"
     LINK_ENV = "link-env"
     HOOK = "hook"
 
@@ -51,6 +51,8 @@ class BranchAction(DocStrEnum):
 
 
 META_YAML_NAME = ".meta.yaml"
+IGNORE_FILE_NAME = ".ignore"
+GITIGNORE_FILE_NAME = ".gitignore"
 WORKSPACE_FILE_NAME = "current.code-workspace"
 # 无 .meta.yaml 的普通 Git 仓库回退模式下，workspace 文件的保存目录
 FALLBACK_WORKSPACE_DIR = Path.home() / ".cache" / "meta-worktrees"
@@ -76,10 +78,29 @@ NESTED_REPO_SKIP_DIRS = frozenset(
 # 根目录默认保留在 VS Code 侧边栏展示的元文件/目录
 KEEP_ROOT_ENTRIES: tuple[str, ...] = (
     ".gitignore",
+    ".ignore",
     ".meta.yaml",
     "AGENTS.md",
     ".meta",
     ".vscode",
+)
+
+# meta 工作区根目录固定放行的元数据路径（供 .gitignore 与 .ignore 共用）
+META_METADATA_ALLOW_ENTRIES: tuple[str, ...] = (
+    ".gitignore",
+    ".ignore",
+    ".meta.yaml",
+    "AGENTS.md",
+    ".meta/",
+    ".meta/**",
+)
+
+# .meta/ 目录下需要排除的缓存与本地临时文件
+META_CACHE_EXCLUDE_ENTRIES: tuple[str, ...] = (
+    ".meta/**/.DS_Store",
+    ".meta/**/__pycache__/",
+    ".meta/**/*.pyc",
+    ".meta/**/*.local",
 )
 
 DEFAULT_SEARCH_EXCLUDE: dict[str, bool] = {

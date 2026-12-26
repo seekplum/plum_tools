@@ -135,16 +135,35 @@ def run_meta_json(workspace_root: Path, args: list[str]) -> dict[str, Any]:
     return payload
 
 
+def _normalize_managed_path(raw: object) -> str | None:
+    path = str(raw).strip("/")
+    if not path or path == ".":
+        return None
+    return path
+
+
+def _collect_meta_json_entry(entry: object, paths: list[str]) -> None:
+    if not isinstance(entry, dict):
+        return
+    if entry.get("is_meta") or entry.get("meta"):
+        return
+    raw_path = entry.get("path")
+    if not raw_path:
+        return
+    normalized = _normalize_managed_path(raw_path)
+    if normalized:
+        paths.append(normalized)
+
+
 def _extract_paths_from_meta_json(payload: dict[str, Any]) -> list[str]:
     paths: list[str] = []
     for item in payload.get("results", []):
         data = item.get("data") if isinstance(item, dict) else None
-        if isinstance(data, dict) and data.get("path"):
-            paths.append(str(data["path"]).strip("/"))
+        if isinstance(data, dict):
+            _collect_meta_json_entry(data, paths)
         elif isinstance(data, list):
             for entry in data:
-                if isinstance(entry, dict) and entry.get("path"):
-                    paths.append(str(entry["path"]).strip("/"))
+                _collect_meta_json_entry(entry, paths)
     return sorted(set(paths))
 
 
@@ -155,10 +174,11 @@ def _extract_paths_from_yaml(workspace_root: Path) -> list[str]:
         return []
     paths: list[str] = []
     for name, item in projects.items():
-        if isinstance(item, dict) and item.get("path"):
-            paths.append(str(item["path"]).strip("/"))
-        elif isinstance(name, str) and name.strip("/"):
-            paths.append(name.strip("/"))
+        raw_path = item.get("path") if isinstance(item, dict) and item.get("path") else name
+        if isinstance(raw_path, str):
+            normalized = _normalize_managed_path(raw_path)
+            if normalized:
+                paths.append(normalized)
     return sorted(set(paths))
 
 

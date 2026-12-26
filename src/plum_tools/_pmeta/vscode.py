@@ -75,14 +75,15 @@ def update_vscode_settings(
     workspace_root: Path,
     *,
     extra_keep: Sequence[str] = (),
+    managed_paths: Sequence[str] | None = None,
 ) -> tuple[Path, int, int, int]:
     """更新工作区的 .vscode/settings.json，返回 (文件路径, 纳管仓库数, 根保留数, 排除条目数)。"""
-    managed_paths = load_managed_paths(workspace_root)
-    if not managed_paths:
+    resolved_paths = list(managed_paths) if managed_paths is not None else load_managed_paths(workspace_root)
+    if not resolved_paths:
         raise MetaError("未从 .meta.yaml 读取到任何项目路径")
 
     keep_entries = tuple(dict.fromkeys([*KEEP_ROOT_ENTRIES, *extra_keep]))
-    files_exclude = build_files_exclude(workspace_root, managed_paths, keep_root_entries=keep_entries)
+    files_exclude = build_files_exclude(workspace_root, resolved_paths, keep_root_entries=keep_entries)
 
     vscode_settings = workspace_root / ".vscode" / "settings.json"
     existing = _load_settings_dict(vscode_settings)
@@ -97,7 +98,7 @@ def update_vscode_settings(
     existing["search.exclude"] = dict(DEFAULT_SEARCH_EXCLUDE)
 
     _write_settings(vscode_settings, existing)
-    return vscode_settings, len(managed_paths), len(keep_entries), len(files_exclude)
+    return vscode_settings, len(resolved_paths), len(keep_entries), len(files_exclude)
 
 
 def update_plain_vscode_settings(repo_root: Path) -> Path:

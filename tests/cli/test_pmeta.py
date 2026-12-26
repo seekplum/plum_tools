@@ -11,7 +11,7 @@ import pytest
 
 from plum_tools._pmeta.cli import parse_args
 from plum_tools._pmeta.config import MetaError, WorktreeRepo, WorktreeSet
-from plum_tools._pmeta.constants import ExitCode, WorkspaceMode
+from plum_tools._pmeta.constants import Command, ExitCode, WorkspaceMode
 from plum_tools.cli.pmeta import main
 
 
@@ -220,7 +220,12 @@ def test_remove_explicit_multiple_with_partial_failure(
 def test_parse_args_default_modes_and_fallback_validation() -> None:
     assert parse_args(["workspace"]).mode == WorkspaceMode.AUTO
     assert parse_args(["remove"]).mode == WorkspaceMode.AUTO
-    assert parse_args(["vscode-settings"]).mode == WorkspaceMode.AUTO
+    sync_args = parse_args(["sync"])
+    assert sync_args.command == Command.SYNC
+    assert sync_args.mode == WorkspaceMode.AUTO
+    with pytest.raises(SystemExit) as exc_info:
+        parse_args(["vscode-settings"])
+    assert exc_info.value.code == 2
     assert parse_args(["link-env"]).mode == WorkspaceMode.META
     assert parse_args(["hook", "post-create"]).mode == WorkspaceMode.META
 
@@ -363,7 +368,7 @@ def test_remove_auto_without_meta_yaml_falls_back_to_plain_git(tmp_path: Path) -
     mock_git_rm.assert_called_once_with(repo_dir, git_wt, force=False, dry_run=False)
 
 
-def test_vscode_settings_auto_prefers_meta_and_falls_back_to_git(tmp_path: Path) -> None:
+def test_sync_auto_prefers_meta_and_falls_back_to_git(tmp_path: Path) -> None:
     plain_dir = tmp_path / "plain"
     plain_dir.mkdir()
     with (
@@ -373,15 +378,20 @@ def test_vscode_settings_auto_prefers_meta_and_falls_back_to_git(tmp_path: Path)
             return_value=plain_dir / ".vscode" / "settings.json",
         ) as mock_plain,
     ):
-        assert main(["vscode-settings", "--root", str(plain_dir)]) == ExitCode.SUCCESS
+        assert main(["sync", "--root", str(plain_dir)]) == ExitCode.SUCCESS
     mock_plain.assert_called_once_with(plain_dir)
+    assert not (plain_dir / ".ignore").exists()
+    assert not (plain_dir / ".gitignore").exists()
 
     meta_dir = tmp_path / "meta"
     meta_dir.mkdir()
-    (meta_dir / ".meta.yaml").write_text("projects: {}\n", encoding="utf-8")
-    with mock.patch(
-        "plum_tools._pmeta.service.update_vscode_settings",
-        return_value=(meta_dir / ".vscode" / "settings.json", 1, 2, 3),
-    ) as mock_meta:
-        assert main(["vscode-settings", "--root", str(meta_dir)]) == ExitCode.SUCCESS
-    mock_meta.assert_called_once_with(meta_dir.resolve(), extra_keep=[])
+    (meta_dir / ".meta.yaml").write_text("projects:\n  app:\n    path: team/app\n", encoding="utf-8")
+    (meta_dir / "team" / "app").mkdir(parents=True)
+    (meta_dir / "unmanaged").mkdir()
+    with mock.patch("plum_tools._pmeta.config.run_process", side_effect=FileNotFoundError):
+        assert main(["sync", "--root", str(meta_dir)]) == ExitCode.SUCCESS
+        assert main(["sync", "--root", str(meta_dir)]) == ExitCode.SUCCESS
+
+    assert (meta_dir / ".vscode" / "settings.json").is_file()
+    assert "!/team/app/\n" in (meta_dir / ".ignore").read_text(encoding="utf-8")
+    assert "!.ignore\n" in (meta_dir / ".gitignore").read_text(encoding="utf-8")

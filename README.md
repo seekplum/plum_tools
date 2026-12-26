@@ -41,6 +41,7 @@ uv sync
 | `pmerge` | 按指定层级合并多个目录树到目标目录（先预览后执行） |
 | `porder` | 按基准文件或 Git HEAD 的 key 顺序重排 JSON（含 JSONC）/TOML/YAML/INI/ENV 配置文件 |
 | `pide_recent` | 批量替换 VS Code / Cursor / Claude / Codex / Antigravity 历史与配置路径（先预览后写入） |
+| `pmeta` | meta 多仓工作区辅助工具（`sync` 同步 `.vscode/settings.json`/`.ignore`/`.gitignore`、worktree 切换与清理、hook 自动化） |
 | `agent_usage_report` | 汇总本机 Agent 使用记录 |
 | `pssh` | 通过 IP 或 SSH 别名登录服务器 |
 | `prn` | 通过 rsync 同步项目文件 |
