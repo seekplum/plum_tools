@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import re
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
+from typing import Any
 
 from plum_tools.utils.compat import StrEnum
 from plum_tools.utils.enums import DocStrEnum
@@ -44,10 +45,39 @@ class ReportMode(StrEnum):
     FULL = "full"  # noqa
 
 
+class SkillStatus(DocStrEnum):
+    """技能在磁盘入口与历史记录中的存在状态。"""
+
+    ACTIVE = "active", "有效"
+    BROKEN = "broken", "失效链接"
+    ARCHIVED = "archived", "已归档"
+    PROJECT = "project", "项目技能"
+    HISTORY_ONLY = "history_only", "仅历史"
+
+
+class EvidenceKind(DocStrEnum):
+    """技能或工具访问证据的来源分类。"""
+
+    EXPLICIT = "explicit", "显式调用"
+    INFERRED = "inferred", "推断读取"
+    INSPECTION = "inspection", "检查/盘点"
+
+
+class CallOutcome(DocStrEnum):
+    """工具或技能调用的可观察执行结果。"""
+
+    SUCCEEDED = "succeeded", "成功"
+    FAILED = "failed", "失败"
+    UNKNOWN = "unknown", "未知"
+
+
 # 支持的客户端及默认选择。
 CLIENTS = tuple(client for client in Client if client != Client.ALL)
-# 默认统计 Claude 和 Codex。
+# 默认统计 Claude、Codex、Antigravity 和 Devin。
 DEFAULT_CLIENTS = (Client.CLAUDE, Client.CODEX, Client.ANTIGRAVITY, Client.DEVIN)
+# 共享技能与归档目录。
+SHARED_SKILLS_DIR = ".agents/skills"
+SKILLS_ARCHIVE_DIR = ".agents/skills-archive"
 # 各客户端独有的技能目录。
 SKILL_DIRS = {
     Client.CLAUDE: ".claude/skills",
@@ -56,6 +86,15 @@ SKILL_DIRS = {
     Client.ANTIGRAVITY: ".gemini/config/skills",
     Client.DEVIN: ".config/devin/skills",
 }
+# 额外需要排查断链与入口状态的客户端技能目录（缺失时不计入 missing_sources）。
+EXTRA_SKILL_DIRS: dict[Client, tuple[tuple[str, str], ...]] = {
+    Client.ANTIGRAVITY: (
+        (".gemini/antigravity-cli/skills", "antigravity_cli"),
+        (".gemini/skills", "gemini"),
+    ),
+}
+# 跨客户端辅助分发目录（缺失或无权限时忽略，仅在可读时纳入入口状态排查）。
+AUXILIARY_SKILL_DIRS: tuple[tuple[str, str], ...] = ((".cc-switch/skills", "cc_switch"),)
 # 各客户端的会话日志目录。
 LOG_DIRS = {
     Client.CLAUDE: (".claude/projects",),
@@ -72,8 +111,10 @@ HOOK_DB = ".local/state/agent-usage/usage.sqlite3"
 OPENCODE_DB = ".local/share/opencode/opencode.db"
 # Devin CLI 的会话与工具调用保存在本机 SQLite 数据库中。
 DEVIN_DB = ".local/share/devin/cli/sessions.db"
-# 只把明确的技能文件路径当作 Codex 技能读取的弱信号。
+# 只把明确的技能文件路径当作技能读取的弱信号。
 SKILL_READ = re.compile(r"(?:^|/)skills/([A-Za-z0-9._-]+)/SKILL\.md\b")
+# 匹配独立参数位置的绝对或 ~ 路径下的技能文件（避免从相对路径中间截断出伪绝对路径）。
+SKILL_FILE_PATH = re.compile(r"(?:^|[\s'\"`(=:])((?:~|/)[^\s'\"`<>|;()]*?/([A-Za-z0-9._-]+)/SKILL\.md)\b")
 # 匹配 Antigravity 显式读取 SKILL.md 的完整路径。
 ANTIGRAVITY_SKILL_PATH = re.compile(r"(?:^|/)skills/([A-Za-z0-9._-]+)/SKILL\.md$")
 # 可明确归类的用户规则目录和文件。
@@ -109,6 +150,44 @@ def timestamp(value: object) -> str | None:
     return parsed.astimezone(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
 
 
+def parse_since_date(value: str) -> date:
+    """按 YYYY-MM-DD 解析起始日期，非法格式抛出 ValueError。"""
+    if len(value) != 10:
+        raise ValueError(f"日期格式应为 YYYY-MM-DD: {value}")
+    return date.fromisoformat(value)
+
+
+def build_time_window(
+    days: int | None = None,
+    since: str | None = None,
+    now: datetime | None = None,
+) -> tuple[str | None, dict[str, Any]]:
+    """按北京时间零点计算时间筛选下界（UTC ISO）及展示元信息。"""
+    if days is not None and since is not None:
+        raise ValueError("--days 与 --since 互斥，不能同时指定")
+    current_bj = (now or datetime.now(BEIJING_TIMEZONE)).astimezone(BEIJING_TIMEZONE)
+    if days is None and since is None:
+        return None, {"mode": "all", "days": None, "since": None, "timezone": "+08:00"}
+    if days is not None:
+        if days < 1:
+            raise ValueError("--days 必须为正整数")
+        start_date = current_bj.date() - timedelta(days=days - 1)
+        mode = "days"
+    elif since is not None:
+        start_date = parse_since_date(since)
+        mode = "since"
+    else:
+        return None, {"mode": "all", "days": None, "since": None, "timezone": "+08:00"}
+    start_bj = datetime(start_date.year, start_date.month, start_date.day, tzinfo=BEIJING_TIMEZONE)
+    since_utc = start_bj.astimezone(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
+    return since_utc, {
+        "mode": mode,
+        "days": days,
+        "since": start_bj.isoformat(timespec="seconds"),
+        "timezone": "+08:00",
+    }
+
+
 def later(first: str | None, second: str | None) -> str | None:
     """返回两个标准化时间中的较晚值。"""
     return max(value for value in (first, second) if value) if first or second else None
@@ -120,7 +199,7 @@ def earlier(first: str | None, second: str | None) -> str | None:
 
 
 def record(records: dict, kind: Kind | str, name: str) -> dict:
-    """获取一项技能或 MCP 的统计记录。"""
+    """获取一项技能、MCP、规则或命令的统计记录。"""
     key = (kind, name)
     if key not in records:
         records[key] = {
@@ -129,8 +208,24 @@ def record(records: dict, kind: Kind | str, name: str) -> dict:
             "calls": None if kind == Kind.RULE else 0,
             "calls_by_client": {},
             "tool_calls": {},
+            "explicit_calls": 0,
             "inferred_calls": 0,
+            "inspection_calls": 0,
+            "failed_calls": 0,
             "hook_calls": 0,
+            "sessions": 0,
+            "sessions_by_client": {},
+            "raw_sessions": 0,
+            "status": SkillStatus.HISTORY_ONLY if kind == Kind.SKILL else None,
+            "entries": [],
+            "project_paths": [],
+            "evidence_counts": {
+                "explicit": 0,
+                "inferred": 0,
+                "inspection": 0,
+                "failed": 0,
+                "unknown_outcome": 0,
+            },
             "last_used": None,
             "expansions": 0,
             "last_expanded": None,
@@ -146,8 +241,8 @@ def record(records: dict, kind: Kind | str, name: str) -> dict:
 
 
 def observed(row: dict) -> bool:
-    """判断一项是否有可展示的调用或读取证据。"""
-    return any(row[field] for field in ("calls", "expansions", "attributed_sessions", "reads"))
+    """判断一项是否有可展示的有效调用、展开、归因或读取证据。"""
+    return any(row.get(field) for field in ("calls", "expansions", "attributed_sessions", "reads"))
 
 
 def beijing_time(value: str | None) -> str | None:
@@ -166,7 +261,8 @@ def localize_report(report: dict) -> None:
             row[field] = beijing_time(row[field])
     for stats in report["coverage"].values():
         for field in ("first", "last"):
-            stats[field] = beijing_time(stats[field])
+            if field in stats:
+                stats[field] = beijing_time(stats[field])
 
 
 def display_time(value: str | None) -> str:

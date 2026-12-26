@@ -14,6 +14,7 @@ from plum_tools._agent_usage.models import (
     Kind,
     OutputFormat,
     ReportMode,
+    build_time_window,
     localize_report,
     observed,
 )
@@ -63,14 +64,38 @@ def main() -> int:
         default=ReportMode.CONCISE,
         help="信息详细程度：concise 隐藏全零记录、full 显示全部，默认 concise",
     )
+    window_group = parser.add_mutually_exclusive_group()
+    window_group.add_argument(
+        "--days",
+        type=int,
+        default=None,
+        metavar="N",
+        help="统计最近 N 天（北京时间零点起算，包含当天）；与 --since 互斥，默认全部历史",
+    )
+    window_group.add_argument(
+        "--since",
+        type=str,
+        default=None,
+        metavar="YYYY-MM-DD",
+        help="统计起始日期（北京时间零点起算）；与 --days 互斥，默认全部历史",
+    )
     args = parser.parse_args()
+    if args.days is not None or args.since is not None:
+        try:
+            build_time_window(days=args.days, since=args.since)
+        except ValueError as error:
+            parser.error(str(error))
+
     requested = {Client(client) for client in args.client or DEFAULT_CLIENTS}
     args.format = OutputFormat(args.format)
     args.kind = Kind(args.kind)
     args.mode = ReportMode(args.mode)
     clients = CLIENTS if Client.ALL in requested else tuple(c for c in CLIENTS if c in requested)
     try:
-        report = collect(args.home, clients)
+        if args.days is not None or args.since is not None:
+            report = collect(args.home, clients, days=args.days, since=args.since)
+        else:
+            report = collect(args.home, clients)
     except (OSError, ValueError, sqlite3.Error, tomllib.TOMLDecodeError) as error:
         emit(
             f"读取技能、MCP 配置或 Hook 数据失败: {type(error).__name__}",
