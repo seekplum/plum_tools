@@ -36,12 +36,8 @@ class AgentConfigTarget(DocStrEnum):
         "Library/Application Support/Code/User/settings.json",
         "VS Code Copilot 终端与 URL 自动审批配置",
     )
-    VSCODE_MCP = (
-        "Library/Application Support/Code/User/mcp.json",
-        "VS Code Copilot MCP 服务配置",
-    )
 
-    COPILOT_CLI_MCP = ".copilot/mcp-config.json", "GitHub Copilot CLI MCP 服务配置"
+    COPILOT_CLI_MCP = ".copilot/mcp-config.json", "GitHub Copilot（CLI / VS Code）MCP 服务配置"
     COPILOT_CLI_SETTINGS = ".copilot/settings.json", "GitHub Copilot CLI URL 白名单配置"
 
     DEVIN_CONFIG = ".config/devin/config.json", "Devin CLI 权限配置"

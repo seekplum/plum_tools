@@ -98,20 +98,25 @@ def _seed_workspace(root: Path) -> None:
             "}\n"
         ),
         "private_Library/private_Application Support/private_Code/User/mcp.json.tmpl": json.dumps(
+            {"servers": {}},
+            indent=2,
+        )
+        + "\n",
+        "private_dot_copilot/private_mcp-config.json.tmpl": json.dumps(
             {
-                "servers": {
+                "mcpServers": {
                     "io.github.upstash/context7": {
                         "type": "stdio",
                         "command": "npx",
                         "args": ["@upstash/context7-mcp@1.0.31"],
+                        "tools": ["*"],
                     },
-                    "my-custom-server": {"type": "stdio", "command": "my-bin", "args": []},
+                    "my-custom-server": {"type": "stdio", "command": "my-bin", "args": [], "tools": ["*"]},
                 }
             },
             indent=2,
         )
         + "\n",
-        "private_dot_copilot/private_mcp-config.json.tmpl": json.dumps({"mcpServers": {}}, indent=2) + "\n",
         "private_dot_copilot/private_settings.json.tmpl": json.dumps({"allowedUrls": []}, indent=2) + "\n",
     }
     for rel, content in files.items():
@@ -197,19 +202,28 @@ def test_codex_tomlkit_updates_existing_mcp_and_splits_compound_commands(tmp_pat
     assert parsed_toml["mcp_servers"]["codegraph"]["args"] == ["serve", "--mcp", "--verbose"]
 
 
-def test_vscode_preserves_custom_mcp_and_deletes_removed_urls(tmp_path: Path) -> None:
+def test_vscode_skips_mcp_and_copilot_preserves_custom_mcp(tmp_path: Path) -> None:
     _seed_workspace(tmp_path)
     resolver = PathResolver(root=tmp_path, mode="chezmoi")
     cfg = _sample_config()
     VSCodeCopilotAdapter().sync(resolver, cfg)
+    CopilotCLIAdapter().sync(resolver, cfg)
 
-    mcp_data = json.loads(
+    vscode_mcp_data = json.loads(
         (tmp_path / "private_Library/private_Application Support/private_Code/User/mcp.json.tmpl").read_text(
             encoding="utf-8"
         )
     )
-    assert "my-custom-server" in mcp_data["servers"]
-    assert "io.github.upstash/context7" in mcp_data["servers"]
+    assert vscode_mcp_data == {"servers": {}}
+
+    copilot_mcp_data = json.loads(
+        (tmp_path / "private_dot_copilot/private_mcp-config.json.tmpl").read_text(encoding="utf-8")
+    )
+    assert "my-custom-server" in copilot_mcp_data["mcpServers"]
+    assert "io.github.upstash/context7" in copilot_mcp_data["mcpServers"]
+    assert "context7" not in copilot_mcp_data["mcpServers"]
+    assert "codegraph" in copilot_mcp_data["mcpServers"]
+    assert not CopilotCLIAdapter().validate(resolver, cfg)
 
     settings_raw = (tmp_path / "private_Library/private_Application Support/private_Code/User/settings.json").read_text(
         encoding="utf-8"

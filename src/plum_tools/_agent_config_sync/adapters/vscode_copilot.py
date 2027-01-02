@@ -1,4 +1,4 @@
-"""VS Code Copilot 配置适配器（局部替换，保留注释与用户自定义 MCP/精细 URL 规则）。"""
+"""VS Code Copilot 配置适配器（局部替换，保留注释与精细 URL 规则；MCP 配置由 Copilot 统一维护）。"""
 
 from __future__ import annotations
 
@@ -9,10 +9,8 @@ from typing import Any
 from plum_tools._agent_config_sync.base import (
     AgentAdapter,
     PathResolver,
-    active_mcp_servers,
     all_urls,
     dedupe,
-    render_template_mock,
     replace_json_property,
     resolve_commands,
     strip_jsonc,
@@ -21,7 +19,6 @@ from plum_tools._agent_config_sync.base import (
 from plum_tools._agent_config_sync.constants import AgentConfigTarget, AgentName
 
 VSCODE_SETTINGS_TARGET = AgentConfigTarget.VSCODE_SETTINGS
-VSCODE_MCP_TARGET = AgentConfigTarget.VSCODE_MCP
 
 
 def _build_terminal_auto_approve(existing: dict[str, Any], config: dict[str, Any]) -> dict[str, Any]:
@@ -59,34 +56,11 @@ def _build_urls_auto_approve(existing: dict[str, Any], config: dict[str, Any]) -
     return urls
 
 
-def _build_vscode_mcp(existing: dict[str, Any], config: dict[str, Any]) -> dict[str, Any]:
-    """保留用户自定义 MCP Server 与 gallery 版 context7，同步更新统一配置中的通用 Server。"""
-    existing_servers = existing.get("servers", {})
-    servers: dict[str, Any] = dict(existing_servers)
-    has_gallery_context7 = "io.github.upstash/context7" in existing_servers
-
-    for name, spec in active_mcp_servers(config, "vscode_copilot").items():
-        if name == "context7" and has_gallery_context7:
-            continue
-        entry: dict[str, Any] = {
-            "type": "stdio",
-            "command": spec["command"],
-            "args": list(spec.get("args", [])),
-        }
-        if spec.get("env"):
-            entry["env"] = dict(spec["env"])
-        servers[name] = entry
-
-    result = dict(existing)
-    result["servers"] = servers
-    return result
-
-
 class VSCodeCopilotAdapter(AgentAdapter):
     """VS Code Copilot 配置适配器。"""
 
     name = AgentName.VSCODE_COPILOT
-    targets = (VSCODE_SETTINGS_TARGET, VSCODE_MCP_TARGET)
+    targets = (VSCODE_SETTINGS_TARGET,)
     non_template_targets = frozenset({VSCODE_SETTINGS_TARGET})
 
     def sync(self, resolver: PathResolver, config: dict[str, Any], dry_run: bool = False) -> list[str]:
@@ -107,12 +81,6 @@ class VSCodeCopilotAdapter(AgentAdapter):
         )
         if write_or_diff(settings_path, updated, dry_run, resolver.root):
             changed.append(resolver.display_path(settings_path))
-
-        mcp_path = resolver.resolve(VSCODE_MCP_TARGET)
-        existing_mcp = json.loads(mcp_path.read_text(encoding="utf-8")) if mcp_path.exists() else {"servers": {}}
-        new_mcp = json.dumps(_build_vscode_mcp(existing_mcp, config), indent=2, ensure_ascii=False) + "\n"
-        if write_or_diff(mcp_path, new_mcp, dry_run, resolver.root):
-            changed.append(resolver.display_path(mcp_path))
 
         return changed
 
@@ -143,7 +111,6 @@ class VSCodeCopilotAdapter(AgentAdapter):
     def validate(self, resolver: PathResolver, config: dict[str, Any]) -> list[str]:
         errors: list[str] = []
         settings_path = resolver.resolve(VSCODE_SETTINGS_TARGET, default_template=False)
-        mcp_path = resolver.resolve(VSCODE_MCP_TARGET)
 
         if not settings_path.exists():
             errors.append(f"{resolver.display_path(settings_path)}: 文件不存在")
@@ -155,20 +122,5 @@ class VSCodeCopilotAdapter(AgentAdapter):
                 json.loads(strip_jsonc(raw_settings))
             except Exception as exc:
                 errors.append(f"{resolver.display_path(settings_path)}: JSONC 解析失败: {exc}")
-
-        if not mcp_path.exists():
-            errors.append(f"{resolver.display_path(mcp_path)}: 文件不存在")
-        else:
-            try:
-                mcp_data = json.loads(render_template_mock(mcp_path.read_text(encoding="utf-8")))
-                servers = set(mcp_data.get("servers", {}).keys())
-                expected = set(active_mcp_servers(config, "vscode_copilot").keys())
-                if "io.github.upstash/context7" in servers:
-                    expected.discard("context7")
-                missing = expected - servers
-                if missing:
-                    errors.append(f"{resolver.display_path(mcp_path)}: 缺少 MCP Server: {sorted(missing)}")
-            except Exception as exc:
-                errors.append(f"{resolver.display_path(mcp_path)}: JSON 解析失败: {exc}")
 
         return errors
